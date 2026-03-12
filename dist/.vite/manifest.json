@@ -246,7 +246,7 @@
     "src": "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.woff2"
   },
   "src/background/index.ts": {
-    "file": "assets/index.ts-D4iCibiO.js",
+    "file": "assets/index.ts-5DsDq9dK.js",
     "name": "index.ts",
     "src": "src/background/index.ts",
     "isEntry": true,
@@ -261,7 +261,7 @@
     "isEntry": true
   },
   "src/sidepanel/index.html": {
-    "file": "assets/index.html-DEGZmTCh.js",
+    "file": "assets/index.html-DqBAKwjt.js",
     "name": "index.html",
     "src": "src/sidepanel/index.html",
     "isEntry": true,
@@ -269,7 +269,7 @@
       "__commonjsHelpers-CqkleIqs.js"
     ],
     "css": [
-      "assets/index-BSvXDOBt.css"
+      "assets/index-DoQnJfmm.css"
     ],
     "assets": [
       "assets/KaTeX_AMS-Regular-BQhdFMY1.woff2",

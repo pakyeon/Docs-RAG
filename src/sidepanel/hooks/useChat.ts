@@ -4,7 +4,7 @@
  * for RAG queries with streaming responses.
  */
 import { useState, useCallback, useRef, useEffect } from 'react';
-import type { ChatMessage, ExtensionMessage } from '@/types';
+import type { ChatMessage, ExtensionMessage, SearchResult } from '@/types';
 
 interface UseChatOptions {
   indexIds: string[];
@@ -39,6 +39,7 @@ export function useChat({ indexIds }: UseChatOptions): UseChatReturn {
         token?: string;
         answer?: string;
         error?: string;
+        chunks?: SearchResult[];
       };
 
       if (payload.type === 'token' && currentAssistantId.current) {
@@ -51,19 +52,25 @@ export function useChat({ indexIds }: UseChatOptions): UseChatReturn {
           ),
         );
       } else if (payload.type === 'complete' && currentAssistantId.current) {
-        // Finalize the message
+        // Finalize the message.
+        // IMPORTANT: capture the ref value into a local variable BEFORE calling setMessages.
+        // setMessages(fn) queues fn for later execution; by the time React runs it,
+        // currentAssistantId.current has already been set to null,
+        // causing m.id === currentAssistantId.current to never match.
+        const idToFinalize = currentAssistantId.current;
+        currentAssistantId.current = null; // clear ref immediately
         setMessages((prev) =>
           prev.map((m) =>
-            m.id === currentAssistantId.current
+            m.id === idToFinalize
               ? { 
                   ...m, 
-                  content: payload.answer || m.content
+                  content: payload.answer || m.content,
+                  chunks: payload.chunks
                 }
               : m,
           ),
         );
         setIsLoading(false);
-        currentAssistantId.current = null;
       } else if (payload.type === 'error') {
         setError(payload.error || 'Search failed');
         setIsLoading(false);

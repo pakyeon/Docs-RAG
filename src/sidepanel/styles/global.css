@@ -1,6 +1,7 @@
 /* ─── Docs RAG Extension — Global Styles ─── */
 @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 @import "tailwindcss";
+@plugin "@tailwindcss/typography";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
@@ -374,90 +375,7 @@ body {
   animation-delay: 0.4s;
 }
 
-/* ─── Markdown Body (Chat Messages) ─── */
-.markdown-body {
-  flex-direction: column;
-  gap: 0.5rem;
-}
 
-.markdown-body a {
-  color: var(--color-link);
-  text-decoration: none;
-}
-
-.markdown-body a:hover {
-  color: var(--color-link-hover);
-  text-decoration: underline;
-}
-
-.markdown-body p {
-  margin-bottom: 0.5rem;
-}
-
-.markdown-body p:last-child {
-  margin-bottom: 0;
-}
-
-.markdown-body code {
-  background: rgba(99, 102, 241, 0.08);
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-family: var(--font-mono);
-  font-size: 0.85em;
-  color: var(--color-primary);
-}
-
-.dark .markdown-body code {
-  background: rgba(129, 140, 248, 0.12);
-  color: var(--color-primary);
-}
-
-.markdown-body pre {
-  background: #1a1b2e;
-  padding: 0.75rem;
-  border-radius: 0.5rem;
-  overflow-x: auto;
-  margin-bottom: 0.5rem;
-  border: 1px solid rgba(99, 102, 241, 0.15);
-}
-
-.markdown-body pre code {
-  background: transparent;
-  color: #d4d4d4;
-  padding: 0;
-  font-size: 0.85em;
-}
-
-.markdown-body ul,
-.markdown-body ol {
-  margin-left: 1rem;
-  margin-bottom: 0.5rem;
-}
-
-.markdown-body table {
-  border-collapse: collapse;
-  width: 100%;
-  margin-bottom: 0.5rem;
-}
-
-.markdown-body th,
-.markdown-body td {
-  border: 1px solid var(--border);
-  padding: 6px 10px;
-  text-align: left;
-}
-
-.markdown-body th {
-  background: var(--muted);
-  font-weight: 600;
-}
-
-.markdown-body blockquote {
-  border-left: 3px solid var(--color-primary);
-  padding-left: 0.75rem;
-  margin-left: 0;
-  color: var(--color-text-secondary);
-}
 
 .citation-badge-inline {
   display: inline-flex;

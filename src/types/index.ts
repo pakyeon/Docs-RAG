@@ -58,6 +58,7 @@ export interface ChatMessage {
   content: string;
   timestamp: number;
   feedback?: 'up' | 'down';
+  chunks?: SearchResult[];
 }
 
 /** Citation to original documentation */

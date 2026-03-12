@@ -4,11 +4,11 @@ import IndexSelector from './IndexSelector';
 import type { DocsIndex } from '@/types';
 import { sendMessage } from '@/lib/messaging/messages';
 import { useChat } from '../hooks/useChat';
-import { MessageSquare, ArrowUp, Square, Trash2 } from 'lucide-react';
+import { MessageSquare, Trash2 } from 'lucide-react';
 import { Button } from '@/sidepanel/components/ui/button';
-import { Textarea } from '@/sidepanel/components/ui/textarea';
 import { Alert, AlertDescription } from '@/sidepanel/components/ui/alert';
 import { ScrollArea } from '@/sidepanel/components/ui/scroll-area';
+import MessageInput from './MessageInput';
 
 interface ChatPanelProps {}
 
@@ -18,7 +18,6 @@ export default function ChatPanel(_props: ChatPanelProps) {
   const [input, setInput] = useState('');
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   // Use custom hook for chat logic (handles streaming)
   const { messages, isLoading, error, sendMessage: sendChat, clearMessages, cancelMessage, setFeedback, regenerateMessage, editMessage } = useChat({
@@ -57,52 +56,50 @@ export default function ChatPanel(_props: ChatPanelProps) {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isLoading]);
 
-  // Auto-resize textarea
-  useEffect(() => {
-    if (inputRef.current) {
-      inputRef.current.style.height = 'auto';
-      inputRef.current.style.height = `${Math.min(inputRef.current.scrollHeight, 120)}px`;
-    }
-  }, [input]);
-
   const handleSend = () => {
     if (!input.trim() || isLoading || currentIndexes.length === 0) return;
     sendChat(input);
     setInput('');
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      if (e.nativeEvent.isComposing) return;
-      e.preventDefault();
-      handleSend();
-    }
-  };
-
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Index Selector */}
-      <div className="px-4 py-2 border-b border-border bg-muted/50">
-        <IndexSelector
-          indexes={indexes}
-          selectedIds={currentIndexes}
-          onChange={setCurrentIndexes}
-        />
+    <div className="flex flex-col h-full overflow-hidden bg-gradient-to-br from-background via-muted/10 to-muted/30">
+      {/* Index Selector Header */}
+      <div className="px-4 py-2.5 glass-panel border-b-0 border-b border-border shadow-sm flex justify-between items-center z-10 sticky top-0 backdrop-blur-xl">
+        <div className="flex-1">
+          <IndexSelector
+            indexes={indexes}
+            selectedIds={currentIndexes}
+            onChange={setCurrentIndexes}
+          />
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 ml-2 shrink-0 text-muted-foreground/70 transition-all hover:text-destructive hover:bg-destructive/10 hover:shadow-sm"
+          onClick={clearMessages}
+          title="Clear conversation"
+          disabled={messages.length === 0}
+        >
+          <Trash2 className="h-4 w-4" />
+        </Button>
       </div>
 
       {/* Messages Area */}
-      <ScrollArea className="flex-1">
-        <div className="p-4 flex flex-col gap-4">
+      <div className="flex-1 overflow-y-auto px-4 sm:px-5 pb-4">
+        <div className="flex flex-col gap-6 w-full h-full pt-4">
           {messages.length === 0 && (
-            <div className="flex flex-col items-center justify-center flex-1 text-center py-16 opacity-70">
-              <div className="mb-3 opacity-50">
-                <MessageSquare size={48} />
+            <div className="flex flex-col items-center justify-center flex-1 text-center py-20 px-4 opacity-80 animate-fade-in mt-10">
+              <div className="mb-6 p-4 rounded-full bg-primary/5 text-primary ring-1 ring-primary/20 shadow-sm">
+                <MessageSquare size={36} strokeWidth={1.5} />
               </div>
-              <p className="text-base font-semibold mb-1">Ask anything about your docs</p>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-xl font-medium tracking-tight mb-2 text-foreground/90">
+                Research begins here
+              </p>
+              <p className="text-sm text-muted-foreground max-w-[260px] leading-relaxed">
                 {indexes.length === 0 
-                  ? 'Index a documentation site first to get started.' 
-                  : 'Select an index and ask a question.'}
+                  ? 'Connect a documentation index from the Indexes tab to start exploring.' 
+                  : 'Select your preferred documentation index and ask any technical question.'}
               </p>
             </div>
           )}
@@ -119,69 +116,32 @@ export default function ChatPanel(_props: ChatPanelProps) {
 
           {isLoading && messages.length > 0 && messages[messages.length - 1].role === 'user' && (
             <div className="flex flex-col gap-1 animate-fade-in">
-              <div className="loading-dots mt-2 ml-1">
+              <div className="loading-dots mt-3 ml-2">
                 <span></span><span></span><span></span>
               </div>
             </div>
           )}
 
           {error && (
-            <Alert variant="destructive">
+            <Alert variant="destructive" className="glass-panel border-destructive/30 bg-destructive/5 text-destructive">
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
 
-          <div ref={messagesEndRef} />
+          <div ref={messagesEndRef} className="h-2 w-full shrink-0" />
         </div>
-      </ScrollArea>
+      </div>
 
       {/* Input Area */}
-      <div className="px-4 py-3 border-t border-border bg-card">
-        <div className="flex gap-2 items-end">
-          <Textarea
-            ref={inputRef}
-            placeholder={currentIndexes.length > 0 ? "Ask a question..." : "Select an index first"}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            rows={1}
-            disabled={currentIndexes.length === 0}
-            className="flex-1 !min-h-[36px] max-h-[120px] resize-none border border-input overflow-hidden focus:overflow-auto"
-          />
-          <div className="flex gap-1">
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-9 w-9 shrink-0"
-              onClick={clearMessages}
-              title="Clear conversation"
-              disabled={messages.length === 0}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-            {isLoading ? (
-              <Button
-                variant="destructive"
-                size="icon"
-                className="h-9 w-9 shrink-0"
-                onClick={cancelMessage}
-                title="Stop generating"
-              >
-                <Square className="h-4 w-4" />
-              </Button>
-            ) : (
-              <Button
-                size="icon"
-                className="h-9 w-9 shrink-0"
-                onClick={handleSend}
-                disabled={!input.trim() || currentIndexes.length === 0}
-                title="Send message"
-              >
-                <ArrowUp className="h-4 w-4" />
-              </Button>
-            )}
-          </div>
-        </div>
+      <div className="p-3 sm:p-4 bg-transparent pt-0 z-10 shrink-0">
+        <MessageInput
+          input={input}
+          setInput={setInput}
+          onSubmit={handleSend}
+          isLoading={isLoading}
+          onStop={cancelMessage}
+          disabled={currentIndexes.length === 0}
+        />
       </div>
     </div>
   );
