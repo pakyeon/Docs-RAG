@@ -21,7 +21,7 @@ export default function ChatPanel(_props: ChatPanelProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   // Use custom hook for chat logic (handles streaming)
-  const { messages, isLoading, error, sendMessage: sendChat, clearMessages, cancelMessage, statusSteps, setFeedback, regenerateMessage, editMessage } = useChat({
+  const { messages, isLoading, error, sendMessage: sendChat, clearMessages, cancelMessage, setFeedback, regenerateMessage, editMessage } = useChat({
     indexIds: currentIndexes,
   });
 

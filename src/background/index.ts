@@ -716,7 +716,6 @@ async function handleSearchQuery(payload: SearchQueryPayload): Promise<void> {
         payload: {
           type: 'complete',
           answer: response.answer,
-          citations: response.citations,
           chunks: searchResults,
         },
       });

@@ -56,8 +56,6 @@ export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-  citations?: Citation[];
-  statusSteps?: import('../sidepanel/hooks/useChat').StatusStep[];
   timestamp: number;
   feedback?: 'up' | 'down';
 }

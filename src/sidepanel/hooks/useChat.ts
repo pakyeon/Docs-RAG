@@ -4,15 +4,7 @@
  * for RAG queries with streaming responses.
  */
 import { useState, useCallback, useRef, useEffect } from 'react';
-import type { ChatMessage, Citation, ExtensionMessage, SearchStatusPayload } from '@/types';
-
-export interface StatusStep {
-  id: string;
-  label: string;
-  detail?: string;
-  status: 'pending' | 'active' | 'done' | 'error';
-  timestamp: number;
-}
+import type { ChatMessage, ExtensionMessage } from '@/types';
 
 interface UseChatOptions {
   indexIds: string[];
@@ -28,37 +20,17 @@ interface UseChatReturn {
   setFeedback: (messageId: string, feedback: 'up' | 'down') => void;
   regenerateMessage: (messageId: string) => void;
   editMessage: (messageId: string, newContent: string) => void;
-  statusSteps: StatusStep[];
 }
 
 export function useChat({ indexIds }: UseChatOptions): UseChatReturn {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [statusSteps, setStatusSteps] = useState<StatusStep[]>([]);
-  const statusStepsRef = useRef<StatusStep[]>([]);
   const currentAssistantId = useRef<string | null>(null);
 
   // Listen for streaming responses from service worker
   useEffect(() => {
     const listener = (message: ExtensionMessage) => {
-      if (message.type === 'SEARCH_STATUS') {
-        const payload = message.payload as SearchStatusPayload;
-        setStatusSteps((prev) => {
-          const existing = prev.findIndex((s) => s.id === payload.id);
-          const newStep: StatusStep = { ...payload, timestamp: Date.now() };
-          let next: StatusStep[];
-          if (existing >= 0) {
-            next = [...prev];
-            next[existing] = newStep;
-          } else {
-            next = [...prev, newStep];
-          }
-          statusStepsRef.current = next;
-          return next;
-        });
-        return;
-      }
 
       if (message.type !== 'SEARCH_RESULT') return;
 
@@ -66,7 +38,6 @@ export function useChat({ indexIds }: UseChatOptions): UseChatReturn {
         type: 'token' | 'complete' | 'error';
         token?: string;
         answer?: string;
-        citations?: Citation[];
         error?: string;
       };
 
@@ -80,23 +51,19 @@ export function useChat({ indexIds }: UseChatOptions): UseChatReturn {
           ),
         );
       } else if (payload.type === 'complete' && currentAssistantId.current) {
-        // Finalize the message with citations and statusSteps
+        // Finalize the message
         setMessages((prev) =>
           prev.map((m) =>
             m.id === currentAssistantId.current
               ? { 
                   ...m, 
-                  content: payload.answer || m.content, 
-                  citations: payload.citations,
-                  statusSteps: [...statusStepsRef.current]
+                  content: payload.answer || m.content
                 }
               : m,
           ),
         );
         setIsLoading(false);
         currentAssistantId.current = null;
-        setStatusSteps([]);
-        statusStepsRef.current = [];
       } else if (payload.type === 'error') {
         setError(payload.error || 'Search failed');
         setIsLoading(false);
@@ -117,7 +84,6 @@ export function useChat({ indexIds }: UseChatOptions): UseChatReturn {
       if (!content.trim() || indexIds.length === 0 || isLoading) return;
 
       setError(null);
-      setStatusSteps([]);
 
       // Add user message
       const userMsg: ChatMessage = {
@@ -157,7 +123,6 @@ export function useChat({ indexIds }: UseChatOptions): UseChatReturn {
 
     // Immediately stop loading UI and finalize current message
     setIsLoading(false);
-    setStatusSteps([]);
 
     if (currentAssistantId.current) {
       setMessages((prev) =>
@@ -206,7 +171,6 @@ export function useChat({ indexIds }: UseChatOptions): UseChatReturn {
       
       currentAssistantId.current = assistantId;
       setError(null);
-      setStatusSteps([]);
       
       chrome.runtime.sendMessage({
         type: 'SEARCH_QUERY',
@@ -243,7 +207,6 @@ export function useChat({ indexIds }: UseChatOptions): UseChatReturn {
       
       currentAssistantId.current = assistantId;
       setError(null);
-      setStatusSteps([]);
       
       chrome.runtime.sendMessage({
         type: 'SEARCH_QUERY',
@@ -255,5 +218,5 @@ export function useChat({ indexIds }: UseChatOptions): UseChatReturn {
     setIsLoading(true);
   }, [indexIds, isLoading]);
 
-  return { messages, isLoading, error, sendMessage, clearMessages, cancelMessage, setFeedback, regenerateMessage, editMessage, statusSteps };
+  return { messages, isLoading, error, sendMessage, clearMessages, cancelMessage, setFeedback, regenerateMessage, editMessage };
 }
