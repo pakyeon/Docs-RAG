@@ -11,7 +11,7 @@
 프레임워크/라이브러리 공식 문서 사이트를 크롤링하여 로컬 벡터 DB에 인덱싱한 뒤, LLM 기반 RAG로 질문-응답하는 Chrome 확장 프로그램입니다.
 
 <div align="center">
-  <img src="./public/images/description_01.png" alt="Docs RAG Screenshot" width="700" />
+  <img src="./public/images/big_logo.png" alt="Docs RAG Screenshot" width="700" />
 </div>
 
 ---
