@@ -30,12 +30,16 @@ export default function IndexManager() {
   const [indexingError, setIndexingError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
-  const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
 
-  // Scope analysis state
+  // Scope analysis state (shared by add & update flows)
   const [scopeResult, setScopeResult] = useState<ScopeAnalysisResult | null>(null);
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
+
+  // Update-specific state
+  const [updateTargetIndex, setUpdateTargetIndex] = useState<DocsIndex | null>(null);
+  type UpdateStep = 'analyzing' | 'scope' | null;
+  const [updateStep, setUpdateStep] = useState<UpdateStep>(null);
 
   useEffect(() => {
     loadIndexes();
@@ -61,6 +65,11 @@ export default function IndexManager() {
         setProgress(payload);
         setIndexingError(null);
       } else if (message.type === 'INDEXING_COMPLETE') {
+        setProgress(null);
+        setIndexingError(null);
+        loadIndexes();
+      } else if (message.type === 'INDEXING_CANCELLED') {
+        // Cancelled by user: clear progress and refresh list (partial entry was deleted in background)
         setProgress(null);
         setIndexingError(null);
         loadIndexes();
@@ -196,22 +205,92 @@ export default function IndexManager() {
     }
   };
 
-  const handleUpdate = async (indexId: string) => {
+  // Update flow: Analyze → Scope Selection → Update
+  const handleStartUpdate = async (idx: DocsIndex) => {
+    setUpdateTargetIndex(idx);
+    setUpdateStep('analyzing');
+    setIndexingError(null);
+    setScopeResult(null);
+
     try {
-      setUpdatingId(indexId);
-      const res = await sendMessage<{ indexId: string }>('UPDATE_INDEX', { indexId });
-      if (res && res.indexId) {
-        showToast('Update initiated successfully', 'success');
-        loadIndexes();
-      } else {
-        throw new Error('Unknown error');
+      const result = await sendMessage<ScopeAnalysisResult>('ANALYZE_SCOPE', { url: idx.baseUrl });
+      setScopeResult(result);
+
+      // Pre-select paths that match previously crawled URLs (from contentHashes)
+      const previousUrls = new Set(Object.keys(idx.contentHashes || {}));
+      const preSelected = new Set<string>();
+      for (const g of result.pathGroups) {
+        if (g.urls) {
+          for (const url of g.urls) {
+            if (previousUrls.has(url)) {
+              preSelected.add(url);
+            }
+          }
+        }
       }
+      // If no previous URL matches (e.g. first update), fall back to doc-classified paths
+      if (preSelected.size === 0) {
+        for (const g of result.pathGroups) {
+          if (g.isDocumentation && g.urls) {
+            for (const url of g.urls) preSelected.add(url);
+          }
+        }
+      }
+      setSelectedPaths(preSelected);
+      setUpdateStep('scope');
     } catch (error) {
-      console.error('Failed to update index:', error);
-      showToast(`Update failed: ${error}`, 'error');
-    } finally {
-      setUpdatingId(null);
+      console.error('Failed to analyze scope for update:', error);
+      setIndexingError(String(error));
+      setUpdateStep(null);
+      setUpdateTargetIndex(null);
     }
+  };
+
+  const handleConfirmUpdate = async () => {
+    if (!updateTargetIndex) return;
+
+    const selectedUrlList = Array.from(selectedPaths);
+    const includePathSet = new Set<string>();
+    for (const url of selectedUrlList) {
+      try {
+        const pathname = new URL(url).pathname;
+        const firstSeg = pathname.split('/').filter(Boolean)[0];
+        if (firstSeg) includePathSet.add(`/${firstSeg}/`);
+        else includePathSet.add('/');
+      } catch { /* skip */ }
+    }
+    const includePaths = Array.from(includePathSet);
+    const excludePaths = scopeResult
+      ? scopeResult.pathGroups
+          .filter(g => !includePathSet.has(g.path))
+          .map(g => g.path)
+      : [];
+
+    setIndexingError(null);
+    setProgress({ phase: 'crawling', current: 0, total: 0, message: 'Starting update...' });
+    setUpdateStep(null);
+    setScopeResult(null);
+    const targetId = updateTargetIndex.id;
+    setUpdateTargetIndex(null);
+
+    try {
+      await sendMessage('UPDATE_INDEX', {
+        indexId: targetId,
+        scopeRules: includePaths.length > 0 ? { includePaths, excludePaths } : undefined,
+      });
+    } catch (error) {
+      console.error('Failed to start update:', error);
+      setIndexingError(String(error));
+      setProgress(null);
+    }
+  };
+
+  const resetUpdateFlow = () => {
+    setUpdateStep(null);
+    setUpdateTargetIndex(null);
+    setScopeResult(null);
+    setSelectedPaths(new Set());
+    setIndexingError(null);
   };
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -317,7 +396,7 @@ export default function IndexManager() {
           <BookOpen size={20} /> My Indexes
         </h2>
         <div className="flex gap-2 items-center">
-          {!progress && addStep === null && (
+          {!progress && addStep === null && updateStep === null && (
             <>
               <Button
                 variant="secondary"
@@ -433,7 +512,72 @@ export default function IndexManager() {
         </Card>
       )}
 
-      {/* Step 2: Scope Confirmation */}
+      {/* Update Flow: Analyzing... */}
+      {updateStep === 'analyzing' && updateTargetIndex && (
+        <Card className="mb-4 animate-slide-up">
+          <CardContent className="py-8 text-center">
+            <div className="loading-dots mb-3">
+              <span></span><span></span><span></span>
+            </div>
+            <p className="font-medium text-sm">Analyzing site scope...</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Re-analyzing <span className="font-mono">{updateTargetIndex.baseUrl}</span>
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Update Flow: Scope Selection */}
+      {updateStep === 'scope' && scopeResult && updateTargetIndex && (
+        <Card className="mb-4 border-l-[3px] border-l-amber-500 animate-slide-up">
+          <CardContent className="py-4 space-y-3">
+            <div className="flex justify-between items-center">
+              <h3 className="text-sm font-semibold flex items-center gap-2">
+                <RefreshCw size={16} /> Update Scope — {updateTargetIndex.name}
+              </h3>
+              <span className="text-xs text-muted-foreground">
+                {scopeResult.totalLinks} links found
+              </span>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Previously indexed paths are pre-selected. Adjust as needed:
+            </p>
+
+            <div className="flex gap-2 text-xs">
+              <Button variant="ghost" size="sm" onClick={() => toggleAllPaths(true)}>Select All</Button>
+              <Button variant="ghost" size="sm" onClick={() => toggleAllPaths(false)}>Deselect All</Button>
+            </div>
+
+            <ScopeTreeView
+              groups={scopeResult.pathGroups}
+              selectedPaths={selectedPaths}
+              onChange={setSelectedPaths}
+              siteName={scopeResult.siteName}
+            />
+
+            <div className="text-center text-xs text-muted-foreground pt-2 border-t border-border">
+              {selectedPaths.size} section{selectedPaths.size !== 1 ? 's' : ''} selected
+              ({selectedPageCount} pages estimated)
+            </div>
+
+            <div className="flex gap-2">
+              <Button
+                className="flex-1"
+                onClick={handleConfirmUpdate}
+                disabled={selectedPaths.size === 0}
+              >
+                <RefreshCw size={16} /> Start Update
+              </Button>
+              <Button variant="ghost" onClick={resetUpdateFlow}>
+                Cancel
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Step 2: Scope Confirmation (new index) */}
       {addStep === 'scope' && scopeResult && (
         <Card className="mb-4 border-l-[3px] border-l-primary animate-slide-up">
           <CardContent className="py-4 space-y-3">
@@ -528,11 +672,13 @@ export default function IndexManager() {
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7"
-                      onClick={() => handleUpdate(idx.id)}
+                      onClick={() => handleStartUpdate(idx)}
                       title="Update index"
-                      disabled={updatingId === idx.id || idx.status !== 'ready'}
+                      disabled={!!updateTargetIndex || !!progress || idx.status !== 'ready'}
                     >
-                      {updatingId === idx.id ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
+                      {updateTargetIndex?.id === idx.id
+                        ? <Loader2 size={16} className="animate-spin" />
+                        : <RefreshCw size={16} />}
                     </Button>
                     <Button
                       variant="ghost"

@@ -118,6 +118,7 @@ export type MessageType =
   | 'INDEXING_PROGRESS'
   | 'INDEXING_COMPLETE'
   | 'INDEXING_ERROR'
+  | 'INDEXING_CANCELLED'
   | 'ANALYZE_SCOPE'
   | 'SEARCH_QUERY'
   | 'SEARCH_RESULT'
@@ -150,6 +151,10 @@ export interface StartIndexingPayload {
 
 export interface UpdateIndexPayload {
   indexId: string;
+  scopeRules?: {
+    includePaths: string[];
+    excludePaths: string[];
+  };
 }
 
 export interface AnalyzeScopePayload {

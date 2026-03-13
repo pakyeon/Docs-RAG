@@ -7,6 +7,8 @@ import { GoogleGenAI } from '@google/genai';
 
 const GOOGLE_EMBEDDING_MODEL = 'gemini-embedding-001';
 const GOOGLE_EMBEDDING_DIM = 3072;
+// gemini-embedding-001 max input: 2048 tokens. At ~1.5 chars/token for code docs → 3072 chars
+const MAX_GOOGLE_INPUT_CHARS = 3072;
 
 /**
  * Generate document embeddings using Google's gemini-embedding-001 model.
@@ -22,9 +24,13 @@ export async function embedTextsGoogle(
 
   // Process one at a time to maintain order and report progress
   for (let i = 0; i < texts.length; i++) {
+    const safeText = texts[i].length > MAX_GOOGLE_INPUT_CHARS
+      ? texts[i].slice(0, MAX_GOOGLE_INPUT_CHARS)
+      : texts[i];
+
     const response = await ai.models.embedContent({
       model: GOOGLE_EMBEDDING_MODEL,
-      contents: texts[i],
+      contents: safeText,
       config: {
         outputDimensionality: GOOGLE_EMBEDDING_DIM,
       },
@@ -56,9 +62,13 @@ export async function embedTextsGoogle(
 export async function embedQueryGoogle(query: string, apiKey: string): Promise<number[]> {
   const ai = new GoogleGenAI({ apiKey });
 
+  const safeQuery = query.length > MAX_GOOGLE_INPUT_CHARS
+    ? query.slice(0, MAX_GOOGLE_INPUT_CHARS)
+    : query;
+
   const response = await ai.models.embedContent({
     model: GOOGLE_EMBEDDING_MODEL,
-    contents: query,
+    contents: safeQuery,
     config: {
       outputDimensionality: GOOGLE_EMBEDDING_DIM,
     },

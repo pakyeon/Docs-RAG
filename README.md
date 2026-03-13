@@ -5,7 +5,7 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/yourusername/docs-rag-extension"><img src="https://img.shields.io/badge/version-v0.6.0-blue" alt="Version"></a> · RAG chatbot for framework documentation — index any docs site and ask questions with AI
+  <a href="https://github.com/yourusername/docs-rag-extension"><img src="https://img.shields.io/badge/version-v1.0.0-brightgreen" alt="Version"></a> · RAG chatbot for framework documentation — index any docs site and ask questions with AI
 </p>
 
 프레임워크/라이브러리 공식 문서 사이트를 크롤링하여 로컬 벡터 DB에 인덱싱한 뒤, LLM 기반 RAG로 질문-응답하는 Chrome 확장 프로그램입니다.
@@ -247,6 +247,7 @@ npm run build
 
 | 버전 | 날짜 | 주요 변경 |
 |------|------|-----------|
+| v1.0.0 | 2026-03-13 | **Chrome Web Store 공개 배포** — 레거시 코드 정리, 안정화 |
 | v0.6.0 | 2026-03-07 | Multi-Provider LLM 지원 (OpenAI, Google Gemini) 및 RAG 상태 표시기 추가 |
 | v0.5.0 | 2026-03-06 | Phase 3 완료: 지식베이스 Export/Import 기능 구현 (`IndexManager`), 다크/라이트 테마 시스템 도입 (`SettingsPanel`) 및 불필요한 결제창 인터페이스 제거 |
 | v0.4.2 | 2026-02-24 | ScopeTreeView 개선: `NON_DOC_EXTENSIONS` 기반 비문서(xml,css,이미지 등) 필터링 추가 및 폴더 description 표시 복원 |

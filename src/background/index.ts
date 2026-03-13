@@ -146,7 +146,14 @@ async function handleStartIndexing(payload: StartIndexingPayload): Promise<{ ind
 
   // Run pipeline asynchronously (don't block the message response)
   const includePaths = payload.scopeRules?.includePaths;
+  const abortSignal = currentIndexingAbort.signal;
   runIndexingPipeline(indexId, indexMeta, url, embeddingApiKey, maxPages, includePaths).catch((err) => {
+    // If aborted by user, clean up the partial entry silently
+    if (abortSignal.aborted) {
+      console.log('[Docs RAG] Indexing cancelled by user, cleaning up partial entry');
+      deleteIndexFromDB(indexId).catch(console.error);
+      return;
+    }
     console.error('[Docs RAG] Indexing failed:', err);
     updateIndexStatus(indexId, 'error');
     broadcastProgress({
@@ -175,8 +182,17 @@ async function handleUpdateIndex(payload: UpdateIndexPayload): Promise<{ indexId
   const updatedMeta = { ...indexMeta, status: 'crawling' as const, updatedAt: Date.now() };
   await saveIndexMeta(updatedMeta);
 
-  // Run pipeline in update mode
-  runIndexingPipeline(indexId, updatedMeta, indexMeta.baseUrl, embeddingApiKey, settings.maxPagesPerIndex, undefined, true).catch((err) => {
+  const includePaths = payload.scopeRules?.includePaths;
+  const abortSignal = currentIndexingAbort.signal;
+
+  // Run pipeline in update mode with optional scope restriction
+  runIndexingPipeline(indexId, updatedMeta, indexMeta.baseUrl, embeddingApiKey, settings.maxPagesPerIndex, includePaths, true).catch((err) => {
+    if (abortSignal.aborted) {
+      console.log('[Docs RAG] Update cancelled by user, cleaning up partial state');
+      // Restore original status (ready) since update was aborted
+      saveIndexMeta({ ...indexMeta, status: 'ready' }).catch(console.error);
+      return;
+    }
     console.error('[Docs RAG] Differential indexing failed:', err);
     updateIndexStatus(indexId, 'error');
     broadcastProgress({
@@ -254,11 +270,12 @@ async function runIndexingPipeline(
 
   const crawlWindow = await chrome.windows.create({
     url: 'about:blank',
-    state: 'minimized',
     focused: false,
     type: 'normal',
-    width: 1280,
-    height: 800,
+    width: 1,
+    height: 1,
+    left: -10000,
+    top: -10000,
   });
   
   if (!crawlWindow || !crawlWindow.id || !crawlWindow.tabs || !crawlWindow.tabs[0].id) {
@@ -287,9 +304,20 @@ async function runIndexingPipeline(
             if (tid === tabId && info.status === 'complete') {
               chrome.tabs.onUpdated.removeListener(listener);
               clearTimeout(timeoutId);
-              
+
+              // If abort was signalled while the tab was loading, bail out immediately
+              if (signal?.aborted) {
+                resolve(null);
+                return;
+              }
+
               const doExtract = (delayMs: number, attempt: number) => {
                 setTimeout(() => {
+                  // Re-check abort before each extraction attempt
+                  if (signal?.aborted) {
+                    resolve(null);
+                    return;
+                  }
                   chrome.tabs.sendMessage(tabId, { type: 'EXTRACT_PAGE_CONTENT' }, (res) => {
                     if (chrome.runtime.lastError) {
                       return reject(new Error(chrome.runtime.lastError.message));
@@ -307,7 +335,7 @@ async function runIndexingPipeline(
                   });
                 }, delayMs);
               };
-              
+
               doExtract(JS_RENDER_MS, 1);
             }
           };
@@ -527,6 +555,8 @@ function handleCancelIndexing(): { success: boolean } {
   if (currentIndexingAbort) {
     currentIndexingAbort.abort();
     currentIndexingAbort = null;
+    // Notify the UI so it can clear progress and refresh the index list
+    broadcastProgress({ type: 'INDEXING_CANCELLED', payload: {} });
   }
   return { success: true };
 }

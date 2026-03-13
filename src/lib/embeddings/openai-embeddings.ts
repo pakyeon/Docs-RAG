@@ -9,8 +9,9 @@ const EMBEDDING_DIM = 1536;
 const BATCH_SIZE = 20;  // OpenAI batch limit
 const MAX_RETRIES = 3;
 const MAX_INPUT_TOKENS = 8192; // text-embedding-3-small hard limit
-// Conservative: code uses ~3 chars/token (not 4). Use 2.5x for safety margin.
-const MAX_INPUT_CHARS = Math.floor(MAX_INPUT_TOKENS * 2.5); // = 20480 chars
+// For technical docs with code, token:char ratio is close to 1:2 (not 1:4 for prose).
+// Using 1.5x multiplier to stay safely under the limit in all cases.
+const MAX_INPUT_CHARS = Math.floor(MAX_INPUT_TOKENS * 1.5); // = 12288 chars
 
 export interface EmbeddingResult {
   embeddings: number[][];
@@ -113,13 +114,13 @@ async function embedBatch(
       if (response.status === 429 && retries < MAX_RETRIES) {
         const retryAfter = parseInt(response.headers.get('retry-after') || '1', 10);
         await sleep(retryAfter * 1000 * Math.pow(2, retries));
-        return embedBatch(texts, apiKey, retries + 1);
+        return embedBatch(safeTexts, apiKey, retries + 1);
       }
 
       // Server error — retry with backoff
       if (response.status >= 500 && retries < MAX_RETRIES) {
         await sleep(1000 * Math.pow(2, retries));
-        return embedBatch(texts, apiKey, retries + 1);
+        return embedBatch(safeTexts, apiKey, retries + 1);
       }
 
       throw new EmbeddingError(

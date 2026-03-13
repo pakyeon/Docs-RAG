@@ -1,6 +1,6 @@
 {
   "../../../../../@crx/manifest": {
-    "file": "assets/crx-manifest.js-aYTqu2oo.js",
+    "file": "assets/crx-manifest.js-CpY2qqJF.js",
     "name": "crx-manifest.js",
     "src": "../../../../../@crx/manifest",
     "isEntry": true
@@ -246,7 +246,7 @@
     "src": "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.woff2"
   },
   "src/background/index.ts": {
-    "file": "assets/index.ts-5DsDq9dK.js",
+    "file": "assets/index.ts-DHq_4yav.js",
     "name": "index.ts",
     "src": "src/background/index.ts",
     "isEntry": true,
@@ -261,7 +261,7 @@
     "isEntry": true
   },
   "src/sidepanel/index.html": {
-    "file": "assets/index.html-DqBAKwjt.js",
+    "file": "assets/index.html-q-ih9L2i.js",
     "name": "index.html",
     "src": "src/sidepanel/index.html",
     "isEntry": true,
@@ -269,7 +269,7 @@
       "__commonjsHelpers-CqkleIqs.js"
     ],
     "css": [
-      "assets/index-DoQnJfmm.css"
+      "assets/index-GzRN_0w6.css"
     ],
     "assets": [
       "assets/KaTeX_AMS-Regular-BQhdFMY1.woff2",
