@@ -2,6 +2,9 @@
  * Background Service Worker
  * Orchestrates the full indexing pipeline and handles all messaging.
  */
+import TurndownService from 'turndown';
+// @ts-expect-error Turndown GFM plugin doesn't have good types
+import { gfm } from 'turndown-plugin-gfm';
 import { OramaStore } from '@/lib/vector-store/orama-store';
 import { ParentStore, createParentStore } from '@/lib/vector-store/parent-store';
 import { hybridSearch } from '@/lib/vector-store/hybrid-search';
@@ -9,9 +12,10 @@ import { collectUrls, DEFAULT_CRAWL_CONFIG, type CrawlConfig } from '@/lib/crawl
 import { analyzeScope } from '@/lib/crawler/scope-analyzer';
 import { chunkDocument, DEFAULT_CHUNK_CONFIG, type ParentChunk } from '@/lib/chunking/chunker';
 import { createDocumentEmbeddings, createQueryEmbedding, getEmbeddingConfig } from '@/lib/embeddings/embedding-factory';
-import { createChatModel } from '@/lib/llm/provider-factory';
 import { ragStreamQuery } from '@/lib/rag/chain';
 import { decomposeQuery } from '@/lib/rag/query-decomposer';
+import { decideQueryRouting } from '@/lib/rag/query-routing';
+import { postProcessSearchResults } from '@/lib/rag/search-results';
 import {
   saveIndexMeta,
   getAllIndexMeta,
@@ -19,6 +23,7 @@ import {
   saveOramaData,
   loadOramaData,
   getIndexMeta,
+  clearAllData,
 } from '@/lib/vector-store/indexdb-persistence';
 import { getSettings } from '@/lib/storage/settings';
 import type {
@@ -26,12 +31,17 @@ import type {
   DocsIndex,
   DocChunk,
   EmbeddedChunk,
+  ExtractedHeadingAnchor,
   SearchResult,
   StartIndexingPayload,
   SearchQueryPayload,
+  CancelSearchPayload,
   AnalyzeScopePayload,
   DocsRagExportFile,
   UpdateIndexPayload,
+  SearchDiagnostics,
+  SearchStatusPayload,
+  SearchResultEventPayload,
 } from '@/types';
 
 // ─── Setup ───────────────────────────────────────
@@ -46,7 +56,14 @@ chrome.runtime.onInstalled.addListener(() => {
 const oramaStores = new Map<string, OramaStore>();
 const parentStores = new Map<string, ParentStore>();
 let currentIndexingAbort: AbortController | null = null;
-let currentSearchAbort: AbortController | null = null;
+let currentSearchSession: { requestId: string; abortController: AbortController } | null = null;
+const turndownService = new TurndownService({
+  headingStyle: 'atx',
+  codeBlockStyle: 'fenced',
+  emDelimiter: '*',
+});
+
+turndownService.use(gfm);
 
 // ─── Message Router ──────────────────────────────
 
@@ -68,21 +85,23 @@ async function handleMessage(message: ExtensionMessage): Promise<unknown> {
       return handleCancelIndexing();
 
     case 'CANCEL_SEARCH':
-      return handleCancelSearch();
+      return handleCancelSearch(message.payload as CancelSearchPayload | undefined);
 
     case 'SEARCH_QUERY':
       return handleSearchQuery(message.payload as SearchQueryPayload).catch((err) => {
+        if (isAbortError(err)) {
+          return;
+        }
+        const requestId = (message.payload as SearchQueryPayload | undefined)?.requestId || 'unknown';
         console.error('[Docs RAG] Search query failed:', err);
         broadcastSearchStatus({
-          id: 'error',
+          requestId,
+          id: 'searching',
           label: 'Search Failed',
           detail: String(err),
           status: 'error'
         });
-        broadcastProgress({
-          type: 'SEARCH_RESULT',
-          payload: { type: 'error', error: String(err) },
-        });
+        broadcastSearchResult({ requestId, type: 'error', error: String(err) });
       });
 
     case 'GET_INDEXES':
@@ -108,6 +127,9 @@ async function handleMessage(message: ExtensionMessage): Promise<unknown> {
 
     case 'GET_SETTINGS':
       return getSettings();
+
+    case 'RESET_ALL_DATA':
+      return handleResetAllData();
 
     default:
       throw new Error(`Unknown message type: ${message.type}`);
@@ -205,6 +227,7 @@ async function handleUpdateIndex(payload: UpdateIndexPayload): Promise<{ indexId
 }
 
 async function handleAnalyzeScope(payload: AnalyzeScopePayload) {
+  await assertOriginPermission(payload.url);
   const settings = await getSettings();
   return analyzeScope(payload.url, settings, (msg) => {
     console.log(`[Docs RAG] Scope analysis: ${msg}`);
@@ -221,6 +244,7 @@ async function runIndexingPipeline(
   isUpdate: boolean = false,
 ): Promise<void> {
   const signal = currentIndexingAbort?.signal;
+  await assertOriginPermission(startUrl);
 
   // ─── Phase 1: URL Collection ───
   broadcastProgress({
@@ -318,21 +342,18 @@ async function runIndexingPipeline(
                     resolve(null);
                     return;
                   }
-                  chrome.tabs.sendMessage(tabId, { type: 'EXTRACT_PAGE_CONTENT' }, (res) => {
-                    if (chrome.runtime.lastError) {
-                      return reject(new Error(chrome.runtime.lastError.message));
-                    }
-                    if (res?.error) {
-                      return reject(new Error(res.error));
-                    }
-                    // Adaptive JS render delay for SPA documentation sites (e.g. MkDocs, Nextra)
-                    if (!res?.content?.html && attempt === 1) {
-                      console.log(`[Docs RAG] Retry extraction with longer delay for ${url}`);
-                      doExtract(2000, 2);
-                      return;
-                    }
-                    resolve(res?.content);
-                  });
+                  extractPageContentFromTab(tabId)
+                    .then((content) => {
+                      if ((content?.shouldRetry || !content?.html) && attempt === 1) {
+                        console.log(
+                          `[Docs RAG] Retry extraction with longer delay for ${url} (selector=${content?.containerSelector || 'unknown'}, text=${content?.textLength || 0}, links=${content?.linkDensity?.toFixed?.(2) || 'n/a'})`,
+                        );
+                        doExtract(2000, 2);
+                        return;
+                      }
+                      resolve(content);
+                    })
+                    .catch(reject);
                 }, delayMs);
               };
 
@@ -350,7 +371,9 @@ async function runIndexingPipeline(
         });
       });
 
-      console.log(`[Docs RAG] Extracted ${url}: html=${page?.html?.length}, text=${page?.text?.length}, title="${page?.title}"`);
+      console.log(
+        `[Docs RAG] Extracted ${url}: html=${page?.html?.length}, text=${page?.text?.length}, title="${page?.title}", selector=${page?.containerSelector}, headings=${page?.headingCount}, linkDensity=${page?.linkDensity?.toFixed?.(2)}`,
+      );
       if (!page?.html) {
         console.warn(`[Docs RAG] Skipping ${url}: empty html`);
         pagesEmpty++;
@@ -377,10 +400,11 @@ async function runIndexingPipeline(
       seenContentHashes.add(contentHash);
 
       const { searchChunks, parentChunks } = chunkDocument(
-        page.html,
+        page.text,
         url,
         page.title,
         DEFAULT_CHUNK_CONFIG,
+        { headingAnchors: page.headings },
       );
       
       console.log(`[Docs RAG] Chunked ${url}: ${searchChunks.length} search chunks, ${parentChunks.length} parent chunks`);
@@ -464,7 +488,7 @@ async function runIndexingPipeline(
           message: `Embedding chunks... (${completed}/${total})`,
         },
       });
-    });
+    }, signal);
     embeddings = embedResult.embeddings;
     usage = embedResult.usage;
   }
@@ -561,21 +585,32 @@ function handleCancelIndexing(): { success: boolean } {
   return { success: true };
 }
 
-function handleCancelSearch(): { success: boolean } {
-  if (currentSearchAbort) {
-    currentSearchAbort.abort();
-    currentSearchAbort = null;
+function handleCancelSearch(payload?: CancelSearchPayload): { success: boolean } {
+  if (!currentSearchSession) {
+    return { success: true };
   }
+
+  if (payload?.requestId && currentSearchSession.requestId !== payload.requestId) {
+    return { success: true };
+  }
+
+  currentSearchSession.abortController.abort();
+  currentSearchSession = null;
   return { success: true };
 }
 
 // ─── Search & RAG ────────────────────────────────
 
 async function handleSearchQuery(payload: SearchQueryPayload): Promise<void> {
-  const { query, indexIds, topK } = payload;
+  const { indexIds, topK } = payload;
+  const requestId = payload.requestId || createSearchRequestId();
+  const query = payload.query.trim();
   const settings = await getSettings();
+  const signal = beginSearchSession(requestId);
+  const ensureActive = () => assertSearchRequestActive(requestId, signal);
 
   if (!indexIds || indexIds.length === 0) throw new Error('No indexes selected');
+  if (!query) throw new Error('Query cannot be empty');
 
   // Validate API keys upfront (Issue #6)
   const llmProvider = settings.llmProvider || 'openai';
@@ -584,180 +619,293 @@ async function handleSearchQuery(payload: SearchQueryPayload): Promise<void> {
     throw new Error(`${llmProvider === 'google' ? 'Google' : 'OpenAI'} API key not configured. Please set it in Settings.`);
   }
 
-  // Create abort controller for this search
-  currentSearchAbort = new AbortController();
-  const signal = currentSearchAbort.signal;
+  try {
+    const indexMetas = await Promise.all(indexIds.map(getIndexMeta));
+    ensureActive();
 
-  const indexMetas = await Promise.all(indexIds.map(getIndexMeta));
-  const validMetas = indexMetas.filter((m) => !!m) as DocsIndex[];
+    const validMetas = indexMetas.filter((m) => !!m) as DocsIndex[];
+    if (validMetas.length === 0) {
+      throw new Error('Selected indexes could not be loaded');
+    }
+    const diagnostics = createSearchDiagnostics(requestId, query, validMetas);
 
-  // Load/Restore all requested Orama stores in parallel
-  const stores = await Promise.all(
-    validMetas.map(async (meta) => {
-      let store = oramaStores.get(meta.id);
-      if (!store) {
-        store = await restoreOramaStore(meta.id);
-        oramaStores.set(meta.id, store);
-      }
-      return { store, meta };
-    })
-  );
-
-  broadcastSearchStatus({ id: 'analyzing', label: 'Analyzing query...', status: 'active' });
-
-  // 1. Decompose original query into technical sub-queries (ultra-fast)
-  const subQueries = await decomposeQuery(query, settings);
-  console.log(`[Docs RAG] Decomposed query into ${subQueries.length} sub-queries:`, subQueries);
-
-  broadcastSearchStatus({ 
-    id: 'analyzing', 
-    label: 'Analyzing query...', 
-    detail: `Decomposed into ${subQueries.length} sub-queries`, 
-    status: 'done' 
-  });
-  broadcastSearchStatus({ id: 'embedding', label: 'Generating embeddings...', status: 'active' });
-
-  // 2. Generate embeddings for all sub-queries in parallel, per provider needed
-  const providersNeeded = Array.from(new Set(validMetas.map((m) => m.embeddingProvider || 'openai')));
-  const queryEmbeddingsMap: Record<string, number[][]> = {}; // provider -> embeddings[]
-  
-  await Promise.all(providersNeeded.map(async (provider) => {
-    const apiKey = provider === 'google' ? settings.googleApiKey : settings.openaiApiKey;
-    if (!apiKey) throw new Error(`${provider} API key not configured for search embeddings`);
-    
-    const embeddings = await Promise.all(
-      subQueries.map((q) => createQueryEmbedding(q, provider, apiKey))
+    const stores = await Promise.all(
+      validMetas.map(async (meta) => {
+        let store = oramaStores.get(meta.id);
+        if (!store) {
+          store = await restoreOramaStore(meta.id);
+          oramaStores.set(meta.id, store);
+        }
+        return { store, meta };
+      }),
     );
-    queryEmbeddingsMap[provider] = embeddings;
-  }));
+    ensureActive();
 
-  // 3. Hybrid search across all selected indexes FOR EACH sub-query
-  const searchPromises: Promise<SearchResult[]>[] = [];
-  
-  for (let i = 0; i < subQueries.length; i++) {
-    const sqText = subQueries[i];
-    
-    for (const { store, meta } of stores) {
-      const provider = meta.embeddingProvider || 'openai';
-      const sqEmb = queryEmbeddingsMap[provider][i];
+    const routingDecision = decideQueryRouting(query);
+    diagnostics.normalizedQuery = routingDecision.normalizedQuery;
+    diagnostics.routing = {
+      strategy: routingDecision.shouldDecompose ? 'decomposed' : 'direct',
+      reason: routingDecision.reason,
+    };
+    broadcastSearchStatus({
+      requestId,
+      id: 'analyzing',
+      label: 'Analyzing query...',
+      status: 'active',
+      diagnostics: {
+        indexIds: diagnostics.indexIds,
+        indexNames: diagnostics.indexNames,
+        normalizedQuery: diagnostics.normalizedQuery,
+        routing: diagnostics.routing,
+      },
+    });
 
-      searchPromises.push(
-        hybridSearch(store, {
-          queryText: sqText,
-          queryEmbedding: sqEmb,
+    const subQueries = routingDecision.shouldDecompose
+      ? await decomposeQuery(routingDecision.normalizedQuery, settings, signal)
+      : [routingDecision.normalizedQuery];
+    ensureActive();
+    diagnostics.subQueries = subQueries;
+
+    console.log(`[Docs RAG] Search routing (${requestId}):`, routingDecision, subQueries);
+
+    broadcastSearchStatus({
+      requestId,
+      id: 'analyzing',
+      label: 'Analyzing query...',
+      detail: routingDecision.shouldDecompose
+        ? `Split into ${subQueries.length} focused searches`
+        : `Skipped decomposition: ${routingDecision.reason}`,
+      status: 'done',
+      diagnostics: {
+        subQueries: diagnostics.subQueries,
+      },
+    });
+    broadcastSearchStatus({ requestId, id: 'embedding', label: 'Generating embeddings...', status: 'active' });
+
+    const providersNeeded = Array.from(new Set(validMetas.map((m) => m.embeddingProvider || 'openai')));
+    const queryEmbeddingsMap: Record<string, number[][]> = {};
+
+    for (const provider of providersNeeded) {
+      ensureActive();
+      const apiKey = provider === 'google' ? settings.googleApiKey : settings.openaiApiKey;
+      if (!apiKey) {
+        throw new Error(`${provider} API key not configured for search embeddings`);
+      }
+
+      const embeddings: number[][] = [];
+      for (const subQuery of subQueries) {
+        embeddings.push(await createQueryEmbedding(subQuery, provider, apiKey, signal));
+        ensureActive();
+      }
+      queryEmbeddingsMap[provider] = embeddings;
+    }
+    diagnostics.embeddingProviders = providersNeeded;
+
+    broadcastSearchStatus({
+      requestId,
+      id: 'embedding',
+      label: 'Generating embeddings...',
+      detail: `Generated ${subQueries.length} query embedding${subQueries.length === 1 ? '' : 's'} via ${providersNeeded.join(', ')}`,
+      status: 'done',
+      diagnostics: {
+        embeddingProviders: diagnostics.embeddingProviders,
+      },
+    });
+    broadcastSearchStatus({ requestId, id: 'searching', label: `Searching ${validMetas.length} indexes...`, status: 'active' });
+
+    const rawResults: SearchResult[] = [];
+    for (let i = 0; i < subQueries.length; i++) {
+      const subQuery = subQueries[i];
+      for (const { store, meta } of stores) {
+        ensureActive();
+        const provider = meta.embeddingProvider || 'openai';
+        const subQueryEmbedding = queryEmbeddingsMap[provider][i];
+        const results = await hybridSearch(store, {
+          queryText: subQuery,
+          queryEmbedding: subQueryEmbedding,
           topK: topK || settings.topK,
           similarityThreshold: settings.similarityThreshold,
-        })
-      );
+        });
+        rawResults.push(...results);
+      }
     }
-  }
-  
-  const resultsArrays = await Promise.all(searchPromises);
+    ensureActive();
 
-  broadcastSearchStatus({ 
-    id: 'embedding', 
-    label: 'Generating embeddings...', 
-    detail: `Generated embeddings via ${providersNeeded.join(', ')}`, 
-    status: 'done' 
-  });
-  broadcastSearchStatus({ id: 'searching', label: `Searching ${validMetas.length} indexes...`, status: 'active' });
+    const finalTopK = topK || settings.topK;
+    const evidenceResults = postProcessSearchResults(rawResults, {
+      topK: finalTopK,
+      maxPerSource: 2,
+    });
+    diagnostics.candidateCount = rawResults.length;
+    diagnostics.evidenceCount = evidenceResults.length;
 
-  // Aggregate and sort results
-  let searchResults: SearchResult[] = [];
-  for (const results of resultsArrays) {
-    searchResults.push(...results);
-  }
-  searchResults.sort((a, b) => b.score - a.score);
-  
-  // Take topK overall
-  const finalTopK = topK || settings.topK;
-  searchResults = searchResults.slice(0, finalTopK);
+    broadcastSearchStatus({
+      requestId,
+      id: 'searching',
+      label: `Searching ${validMetas.length} indexes...`,
+      detail: `Retained ${evidenceResults.length} diverse matches from ${rawResults.length} candidates`,
+      status: 'done',
+      diagnostics: {
+        candidateCount: diagnostics.candidateCount,
+        evidenceCount: diagnostics.evidenceCount,
+      },
+    });
+    broadcastSearchStatus({ requestId, id: 'expanding', label: 'Expanding context...', status: 'active' });
 
-  broadcastSearchStatus({ 
-    id: 'searching', 
-    label: `Searching ${validMetas.length} indexes...`, 
-    detail: `Found ${searchResults.length} initial matches`, 
-    status: 'done' 
-  });
-  broadcastSearchStatus({ id: 'expanding', label: 'Expanding context...', status: 'active' });
+    const expandedResults: SearchResult[] = [];
+    for (const result of evidenceResults) {
+      ensureActive();
+      const parentId = result.chunk.parentId;
 
-  // ─── Expand Context from ParentStore ───
-  // Map search results to their full H2 parents
-  // and deduplicate based on parentId.
-  const parentIdsSeen = new Set<string>();
-  const expandedResults: SearchResult[] = [];
+      if (!parentId) {
+        expandedResults.push(result);
+        continue;
+      }
 
-  for (const res of searchResults) {
-    const parentId = res.chunk.parentId;
-    if (parentId && !parentIdsSeen.has(parentId)) {
-      parentIdsSeen.add(parentId);
-      
-      // Look up parent from appropriate store
       let parentContent: string | null = null;
       for (const indexId of indexIds) {
-        let pStore = parentStores.get(indexId);
-        if (!pStore) {
-          pStore = await createParentStore(indexId);
-          parentStores.set(indexId, pStore);
+        let parentStore = parentStores.get(indexId);
+        if (!parentStore) {
+          parentStore = await createParentStore(indexId);
+          parentStores.set(indexId, parentStore);
         }
-        parentContent = await pStore.get(parentId);
-        if (parentContent) break;
+        parentContent = await parentStore.get(parentId);
+        if (parentContent) {
+          break;
+        }
       }
-      
-      if (parentContent) {
-        // Expand the chunk content using the parent
-        expandedResults.push({
-          ...res,
-          chunk: {
-            ...res.chunk,
-            content: parentContent // fully expanded H2 text
-          }
-        });
-      } else {
-        // Fallback if parent missing
-        expandedResults.push(res);
-      }
-    } else if (!parentId) {
-      // For old chunks without parentId
-      expandedResults.push(res);
+
+      expandedResults.push(
+        parentContent
+          ? {
+              ...result,
+              chunk: {
+                ...result.chunk,
+                content: parentContent,
+              },
+            }
+          : result,
+      );
     }
+    ensureActive();
+    diagnostics.expandedCount = expandedResults.length;
+
+    broadcastSearchStatus({
+      requestId,
+      id: 'expanding',
+      label: 'Expanding context...',
+      detail: `Prepared ${expandedResults.length} context section${expandedResults.length === 1 ? '' : 's'}`,
+      status: 'done',
+      diagnostics: {
+        expandedCount: diagnostics.expandedCount,
+      },
+    });
+    broadcastSearchStatus({ requestId, id: 'generating', label: 'Generating response...', status: 'active' });
+
+    await ragStreamQuery(
+      query,
+      expandedResults,
+      settings,
+      {
+        onToken: (token) => {
+          if (!isSearchRequestActive(requestId, signal)) {
+            return;
+          }
+          broadcastSearchResult({ requestId, type: 'token', token });
+        },
+        onComplete: (response) => {
+          if (!isSearchRequestActive(requestId, signal)) {
+            return;
+          }
+          diagnostics.status = 'complete';
+          broadcastSearchStatus({ requestId, id: 'generating', label: 'Generating response...', status: 'done' });
+          broadcastSearchResult({
+            requestId,
+            type: 'complete',
+            answer: response.answer,
+            chunks: evidenceResults,
+            diagnostics: { ...diagnostics },
+          });
+        },
+        onError: (error) => {
+          if (isAbortError(error) || !isSearchRequestActive(requestId, signal)) {
+            return;
+          }
+          diagnostics.status = 'error';
+          diagnostics.error = error.message;
+          broadcastSearchStatus({
+            requestId,
+            id: 'generating',
+            label: 'Generating response...',
+            detail: error.message,
+            status: 'error',
+            diagnostics: {
+              status: diagnostics.status,
+              error: diagnostics.error,
+            },
+          });
+          broadcastSearchResult({ requestId, type: 'error', error: error.message, diagnostics: { ...diagnostics } });
+        },
+      },
+      signal,
+    );
+  } finally {
+    clearSearchSession(requestId);
+  }
+}
+
+function createSearchRequestId(): string {
+  return `search-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function createSearchDiagnostics(
+  requestId: string,
+  query: string,
+  metas: DocsIndex[],
+): SearchDiagnostics {
+  return {
+    requestId,
+    query,
+    normalizedQuery: query,
+    indexIds: metas.map((meta) => meta.id),
+    indexNames: metas.map((meta) => meta.name),
+    routing: {
+      strategy: 'direct',
+      reason: 'pending analysis',
+    },
+    subQueries: [query],
+    embeddingProviders: [],
+    candidateCount: 0,
+    evidenceCount: 0,
+    expandedCount: 0,
+    status: 'running',
+  };
+}
+
+function beginSearchSession(requestId: string): AbortSignal {
+  if (currentSearchSession && currentSearchSession.requestId !== requestId) {
+    currentSearchSession.abortController.abort();
   }
 
-  broadcastSearchStatus({ 
-    id: 'expanding', 
-    label: 'Expanding context...', 
-    detail: `Expanded ${expandedResults.length} semantic chunks`, 
-    status: 'done' 
-  });
-  broadcastSearchStatus({ id: 'generating', label: 'Generating response...', status: 'active' });
+  const abortController = new AbortController();
+  currentSearchSession = { requestId, abortController };
+  return abortController.signal;
+}
 
-  // Stream RAG response using expanded context
-  await ragStreamQuery(query, expandedResults, settings, {
-    onToken: (token) => {
-      broadcastProgress({
-        type: 'SEARCH_RESULT',
-        payload: { type: 'token', token },
-      });
-    },
-    onComplete: (response) => {
-      broadcastSearchStatus({ id: 'generating', label: 'Generating response...', status: 'done' });
-      broadcastProgress({
-        type: 'SEARCH_RESULT',
-        payload: {
-          type: 'complete',
-          answer: response.answer,
-          chunks: searchResults,
-        },
-      });
-    },
-    onError: (error) => {
-      broadcastSearchStatus({ id: 'generating', label: 'Generating response...', detail: error.message, status: 'error' });
-      broadcastProgress({
-        type: 'SEARCH_RESULT',
-        payload: { type: 'error', error: error.message },
-      });
-    },
-  });
+function clearSearchSession(requestId: string): void {
+  if (currentSearchSession?.requestId === requestId) {
+    currentSearchSession = null;
+  }
+}
+
+function isSearchRequestActive(requestId: string, signal?: AbortSignal): boolean {
+  return !signal?.aborted && currentSearchSession?.requestId === requestId;
+}
+
+function assertSearchRequestActive(requestId: string, signal?: AbortSignal): void {
+  if (!isSearchRequestActive(requestId, signal)) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
 }
 
 async function restoreOramaStore(indexId: string): Promise<OramaStore> {
@@ -795,6 +943,36 @@ async function handleDeleteIndex(payload: { indexId: string }): Promise<{ succes
     await tempStore.deleteDatabase();
   }
   await deleteIndexFromDB(indexId);
+  return { success: true };
+}
+
+async function handleResetAllData(): Promise<{ success: boolean }> {
+  currentIndexingAbort?.abort();
+  currentIndexingAbort = null;
+  currentSearchSession?.abortController.abort();
+  currentSearchSession = null;
+
+  const indexes = await getAllIndexMeta();
+  await Promise.all(
+    indexes.map(async (index) => {
+      const cachedStore = parentStores.get(index.id);
+      if (cachedStore) {
+        await cachedStore.deleteDatabase();
+        parentStores.delete(index.id);
+        return;
+      }
+
+      const tempStore = new ParentStore(index.id);
+      await tempStore.deleteDatabase();
+    })
+  );
+
+  oramaStores.clear();
+  parentStores.clear();
+  await clearAllData();
+  await chrome.storage.local.clear();
+
+  broadcastProgress({ type: 'INDEXING_CANCELLED', payload: {} });
   return { success: true };
 }
 
@@ -995,6 +1173,247 @@ async function handleValidateApiKey(payload: { provider: 'openai' | 'google'; ap
 
 // ─── Helpers ─────────────────────────────────────
 
+function getOriginPermissionPattern(url: string): string {
+  const parsed = new URL(url);
+  return `${parsed.protocol}//${parsed.host}/*`;
+}
+
+async function assertOriginPermission(url: string): Promise<void> {
+  const hasPermission = await chrome.permissions.contains({
+    origins: [getOriginPermissionPattern(url)],
+  });
+  if (!hasPermission) {
+    throw new Error(`Origin access has not been granted for ${new URL(url).origin}`);
+  }
+}
+
+interface RawExtractedPage {
+  html: string;
+  title: string;
+  description: string;
+  headings: ExtractedHeadingAnchor[];
+  textLength: number;
+  headingCount: number;
+  linkDensity: number;
+  containerSelector: string;
+  shouldRetry: boolean;
+}
+
+function htmlToMarkdown(html: string): string {
+  return turndownService.turndown(html);
+}
+
+async function extractPageContentFromTab(tabId: number): Promise<RawExtractedPage & { text: string }> {
+  const results = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: 'ISOLATED',
+    func: async () => {
+      const selectors = [
+        '.md-content__inner', '.md-content',
+        '.vp-doc', '.VPDoc', '.theme-doc-markdown', 'main', 'article',
+        '[role="main"]', '.markdown-body', '.content', '.prose',
+        '.rst-content', '.theme-default-content', '.markdown-section',
+      ];
+      const removeSelectors = [
+        'header', 'footer', 'nav', 'aside',
+        '[role="navigation"]', '[role="banner"]', '[role="complementary"]',
+        '.sidebar', '.toc', '.table-of-contents',
+        '.breadcrumb', '.pagination', '.edit-link',
+        'script', 'style', 'noscript', 'iframe',
+        '.ad', '.advertisement', '[data-ad]',
+      ];
+      const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+      const normalizeText = (value: string | null | undefined) =>
+        (value || '').replace(/\s+/g, ' ').trim();
+
+      const sanitizeClone = (element: Element): HTMLElement => {
+        const clone = element.cloneNode(true) as HTMLElement;
+        removeSelectors.forEach((selector) => {
+          clone.querySelectorAll(selector).forEach((node) => node.remove());
+        });
+        clone.querySelectorAll('pre code').forEach((codeBlock) => {
+          codeBlock.textContent = codeBlock.textContent || '';
+        });
+        return clone;
+      };
+
+      const getLinkDensity = (root: ParentNode, totalTextLength: number): number => {
+        if (totalTextLength === 0) return 1;
+        const linkTextLength = Array.from(root.querySelectorAll('a'))
+          .reduce((sum, link) => sum + normalizeText(link.textContent).length, 0);
+        return linkTextLength / totalTextLength;
+      };
+
+      const getCandidateMetrics = (element: Element, selector: string) => {
+        const clone = sanitizeClone(element);
+        const textLength = normalizeText(clone.textContent).length;
+        const headingCount = clone.querySelectorAll('h1, h2, h3').length;
+        const paragraphCount = clone.querySelectorAll('p, li').length;
+        const codeBlockCount = clone.querySelectorAll('pre, code').length;
+        const linkDensity = getLinkDensity(clone, textLength);
+        const score =
+          Math.min(textLength, 12000) +
+          headingCount * 220 +
+          paragraphCount * 40 +
+          codeBlockCount * 90 -
+          Math.round(linkDensity * 1800);
+
+        return {
+          clone,
+          selector,
+          textLength,
+          headingCount,
+          paragraphCount,
+          codeBlockCount,
+          linkDensity,
+          score,
+        };
+      };
+
+      const collectCandidates = () => {
+        const seen = new Set<Element>();
+        const candidates: Array<ReturnType<typeof getCandidateMetrics>> = [];
+        const pushCandidate = (element: Element | null, selector: string) => {
+          if (!element || seen.has(element)) return;
+          seen.add(element);
+          const metrics = getCandidateMetrics(element, selector);
+          if (metrics.textLength >= 80) {
+            candidates.push(metrics);
+          }
+        };
+
+        selectors.forEach((selector) => pushCandidate(document.querySelector(selector), selector));
+        document.querySelectorAll('main, article, [role="main"], section').forEach((element, index) => {
+          pushCandidate(element, `semantic-${index}`);
+        });
+        pushCandidate(document.body, 'body');
+
+        return candidates.sort((a, b) => b.score - a.score);
+      };
+
+      const waitForStableCandidate = async () => {
+        if (document.readyState !== 'complete') {
+          await Promise.race([
+            new Promise((resolve) => window.addEventListener('load', () => resolve(undefined), { once: true })),
+            sleep(1200),
+          ]);
+        }
+
+        let bestCandidate = collectCandidates()[0];
+        let lastSignature = '';
+        let stableIterations = 0;
+
+        for (let attempt = 0; attempt < 7; attempt++) {
+          const candidate = collectCandidates()[0] || bestCandidate;
+          if (candidate && (!bestCandidate || candidate.score >= bestCandidate.score)) {
+            bestCandidate = candidate;
+          }
+
+          const signature = candidate
+            ? `${candidate.selector}:${candidate.textLength}:${candidate.headingCount}:${Math.round(candidate.linkDensity * 100)}`
+            : 'none';
+          const looksReady = !!candidate
+            && candidate.textLength >= 320
+            && (candidate.headingCount > 0 || candidate.paragraphCount >= 3 || candidate.codeBlockCount > 0)
+            && candidate.linkDensity < 0.58;
+
+          stableIterations = signature === lastSignature ? stableIterations + 1 : 0;
+          lastSignature = signature;
+
+          if (looksReady && stableIterations >= 1) {
+            return candidate;
+          }
+
+          await sleep(attempt < 2 ? 250 : 450);
+        }
+
+        return bestCandidate;
+      };
+
+      const resolveHeadingId = (heading: Element): string => {
+        const directId = heading.getAttribute('id');
+        if (directId) return directId;
+
+        const anchorCandidates = [
+          heading.querySelector('[id]'),
+          heading.querySelector('a[href^="#"]'),
+          heading.previousElementSibling,
+          heading.nextElementSibling,
+        ].filter(Boolean) as Element[];
+
+        for (const candidate of anchorCandidates) {
+          const candidateId = candidate.getAttribute('id');
+          if (candidateId) return candidateId;
+
+          const href = candidate.getAttribute('href');
+          if (href?.startsWith('#') && href.length > 1) {
+            return decodeURIComponent(href.slice(1));
+          }
+        }
+
+        return '';
+      };
+
+      const selected = await waitForStableCandidate();
+      const clone = selected?.clone || sanitizeClone(document.body);
+
+      const headings = Array.from(clone.querySelectorAll('h1, h2, h3, h4, h5, h6'))
+        .map((heading) => ({
+          level: Number.parseInt(heading.tagName.slice(1), 10),
+          text: normalizeText(heading.textContent),
+          id: resolveHeadingId(heading),
+        }))
+        .filter((heading) => heading.text && heading.id);
+
+      const titleEl = document.querySelector('title');
+      const h1El = clone.querySelector('h1');
+      const title = h1El?.textContent?.trim()
+        || titleEl?.textContent?.trim()
+        || document.title
+        || window.location.href;
+
+      const description = document.querySelector('meta[name="description"]')?.getAttribute('content') || '';
+      const textLength = normalizeText(clone.textContent).length;
+      const headingCount = clone.querySelectorAll('h1, h2, h3').length;
+      const linkDensity = getLinkDensity(clone, textLength);
+
+      return {
+        html: clone.innerHTML,
+        title,
+        description,
+        headings,
+        textLength,
+        headingCount,
+        linkDensity,
+        containerSelector: selected?.selector || 'body',
+        shouldRetry: textLength < 180 || (headingCount === 0 && textLength < 420) || linkDensity > 0.62,
+      };
+    },
+  });
+
+  const page = results?.[0]?.result as RawExtractedPage | undefined;
+  if (!page?.html) {
+    return {
+      html: '',
+      title: page?.title || '',
+      description: page?.description || '',
+      headings: [],
+      textLength: 0,
+      headingCount: 0,
+      linkDensity: 1,
+      containerSelector: 'body',
+      shouldRetry: true,
+      text: '',
+    };
+  }
+
+  return {
+    ...page,
+    text: htmlToMarkdown(page.html),
+  };
+}
+
 async function updateIndexStatus(indexId: string, status: DocsIndex['status']): Promise<void> {
   const indexes = await getAllIndexMeta();
   const index = indexes.find((i) => i.id === indexId);
@@ -1009,8 +1428,6 @@ function broadcastProgress(message: ExtensionMessage): void {
   });
 }
 
-import type { SearchStatusPayload } from '../types';
-
 function broadcastSearchStatus(payload: SearchStatusPayload): void {
   chrome.runtime.sendMessage({
     type: 'SEARCH_STATUS',
@@ -1018,4 +1435,19 @@ function broadcastSearchStatus(payload: SearchStatusPayload): void {
   }).catch(() => {
     // Side panel might not be listening
   });
+}
+
+function broadcastSearchResult(payload: SearchResultEventPayload): void {
+  chrome.runtime.sendMessage({
+    type: 'SEARCH_RESULT',
+    payload,
+  }).catch(() => {
+    // Side panel might not be listening
+  });
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException
+    ? error.name === 'AbortError'
+    : error instanceof Error && error.name === 'AbortError';
 }

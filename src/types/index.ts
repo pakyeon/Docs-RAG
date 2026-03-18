@@ -40,6 +40,12 @@ export interface DocChunk {
   breadcrumb?: string;
 }
 
+export interface ExtractedHeadingAnchor {
+  level: number;
+  text: string;
+  id: string;
+}
+
 /** A chunk with its embedding vector */
 export interface EmbeddedChunk extends DocChunk {
   embedding: number[];
@@ -59,6 +65,7 @@ export interface ChatMessage {
   timestamp: number;
   feedback?: 'up' | 'down';
   chunks?: SearchResult[];
+  diagnostics?: SearchDiagnostics;
 }
 
 /** Citation to original documentation */
@@ -127,11 +134,10 @@ export type MessageType =
   | 'UPDATE_INDEX'
   | 'EXPORT_INDEX'
   | 'IMPORT_INDEX'
-  | 'EXTRACT_NAV_LINKS'
-  | 'EXTRACT_PAGE_CONTENT'
   | 'VALIDATE_API_KEY'
   | 'GET_SETTINGS'
   | 'SAVE_SETTINGS'
+  | 'RESET_ALL_DATA'
   | 'SEARCH_STATUS';
 
 export interface ExtensionMessage {
@@ -164,6 +170,7 @@ export interface AnalyzeScopePayload {
 export interface SearchQueryPayload {
   query: string;
   indexIds: string[];
+  requestId?: string;
   topK?: number;
 }
 
@@ -173,11 +180,70 @@ export interface SearchResultPayload {
   chunks: SearchResult[];
 }
 
+export interface SearchDiagnostics {
+  requestId: string;
+  query: string;
+  normalizedQuery: string;
+  indexIds: string[];
+  indexNames: string[];
+  routing: {
+    strategy: 'direct' | 'decomposed';
+    reason: string;
+  };
+  subQueries: string[];
+  embeddingProviders: EmbeddingProvider[];
+  candidateCount: number;
+  evidenceCount: number;
+  expandedCount: number;
+  status: 'running' | 'complete' | 'cancelled' | 'error';
+  error?: string;
+}
+
+export type SearchStageId =
+  | 'analyzing'
+  | 'embedding'
+  | 'searching'
+  | 'expanding'
+  | 'generating'
+  | 'cancelled';
+
+export interface CancelSearchPayload {
+  requestId?: string;
+}
+
+export interface SearchStreamTokenPayload {
+  requestId: string;
+  type: 'token';
+  token: string;
+}
+
+export interface SearchCompletePayload {
+  requestId: string;
+  type: 'complete';
+  answer: string;
+  chunks: SearchResult[];
+  diagnostics: SearchDiagnostics;
+}
+
+export interface SearchErrorPayload {
+  requestId: string;
+  type: 'error';
+  error: string;
+  diagnostics?: SearchDiagnostics;
+}
+
+export type SearchResultEventPayload =
+  | SearchStreamTokenPayload
+  | SearchCompletePayload
+  | SearchErrorPayload;
+
 export interface SearchStatusPayload {
-  id: string;
+  requestId: string;
+  id: SearchStageId;
   label: string;
   detail?: string;
-  status: 'active' | 'done' | 'error';
+  status: 'active' | 'done' | 'error' | 'cancelled';
+  diagnostics?: Partial<SearchDiagnostics>;
 }
 
 /** Portable .docsrag.json file format */

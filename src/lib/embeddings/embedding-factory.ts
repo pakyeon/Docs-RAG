@@ -1,5 +1,3 @@
-import { embedTexts, embedQuery } from './openai-embeddings';
-import { embedTextsGoogle, embedQueryGoogle } from './google-embeddings';
 import type { EmbeddingProvider } from '@/types';
 
 export interface EmbeddingConfig {
@@ -18,21 +16,27 @@ export async function createDocumentEmbeddings(
   texts: string[],
   provider: EmbeddingProvider,
   apiKey: string,
-  onProgress?: (current: number, total: number) => void
+  onProgress?: (current: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<{ embeddings: number[][]; usage: { totalTokens: number } }> {
   if (provider === 'google') {
-    return embedTextsGoogle(texts, apiKey, onProgress);
+    const { embedTextsGoogle } = await import('./google-embeddings');
+    return embedTextsGoogle(texts, apiKey, onProgress, signal);
   }
-  return embedTexts(texts, apiKey, onProgress);
+  const { embedTexts } = await import('./openai-embeddings');
+  return embedTexts(texts, apiKey, onProgress, signal);
 }
 
 export async function createQueryEmbedding(
   query: string,
   provider: EmbeddingProvider,
-  apiKey: string
+  apiKey: string,
+  signal?: AbortSignal,
 ): Promise<number[]> {
   if (provider === 'google') {
-    return embedQueryGoogle(query, apiKey);
+    const { embedQueryGoogle } = await import('./google-embeddings');
+    return embedQueryGoogle(query, apiKey, signal);
   }
-  return embedQuery(query, apiKey);
+  const { embedQuery } = await import('./openai-embeddings');
+  return embedQuery(query, apiKey, signal);
 }

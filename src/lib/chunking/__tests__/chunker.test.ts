@@ -76,6 +76,38 @@ Content of subsection 1.
       expect(chunks[1].section).toBe('Subsection 1');
     });
 
+    it('prefers extracted heading anchors when provided', () => {
+      const markdown = `
+## Installation
+Run npm install.
+      `;
+
+      const { searchChunks: chunks } = chunkDocument(
+        markdown,
+        'https://example.com/docs',
+        'Guide',
+        DEFAULT_CHUNK_CONFIG,
+        {
+          headingAnchors: [
+            { level: 2, text: 'Installation', id: 'custom-install-anchor' },
+          ],
+        },
+      );
+
+      expect(chunks[0].sectionUrl).toBe('https://example.com/docs#custom-install-anchor');
+    });
+
+    it('falls back to unicode-safe slugs when no extracted anchor exists', () => {
+      const markdown = `
+## 설치 및 설정
+문서를 읽고 설정을 완료합니다.
+      `;
+
+      const { searchChunks: chunks } = chunkDocument(markdown, 'https://example.com/docs', 'Guide');
+
+      expect(chunks[0].sectionUrl).toBe('https://example.com/docs#설치-및-설정');
+    });
+
     it('should include chunk IDs that are unique', () => {
       const markdown = `
 ## One

@@ -1,14 +1,12 @@
-import { ChatOpenAI } from '@langchain/openai';
-import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
-import { BaseChatModel } from '@langchain/core/language_models/chat_models';
+import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { LLMProvider, ExtensionSettings } from '@/types';
 import { getModelConfig, ModelTier } from './model-config';
 
-export function createChatModel(
+export async function createChatModel(
   tier: ModelTier,
   settings: ExtensionSettings,
   callbacks?: any[]
-): BaseChatModel {
+): Promise<BaseChatModel> {
   const provider = settings.llmProvider || 'openai';
   const config = getModelConfig(tier, provider); // assuming primaryEffort might be passed in future if added to settings
 
@@ -16,6 +14,7 @@ export function createChatModel(
     if (!settings.googleApiKey) {
       throw new Error('Google API key not configured. Please set it in Settings → API Keys.');
     }
+    const { ChatGoogleGenerativeAI } = await import('@langchain/google-genai');
     return new ChatGoogleGenerativeAI({
       apiKey: settings.googleApiKey.trim(),
       model: config.name,
@@ -34,6 +33,7 @@ export function createChatModel(
   if (!settings.openaiApiKey) {
     throw new Error('OpenAI API key not configured. Please set it in Settings → API Keys.');
   }
+  const { ChatOpenAI } = await import('@langchain/openai');
   return new ChatOpenAI({
     apiKey: settings.openaiApiKey.trim(),
     model: config.name,

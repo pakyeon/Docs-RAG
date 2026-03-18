@@ -265,7 +265,7 @@ async function classifyWithLLM(
   siteName: string,
   settings: ExtensionSettings,
 ): Promise<PathGroup[]> {
-  const llm = createChatModel('ultra-fast', settings);
+  const llm = await createChatModel('ultra-fast', settings);
 
   const groupSummary = groups.map(g => ({
     path: g.path,

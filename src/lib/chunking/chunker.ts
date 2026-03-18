@@ -3,7 +3,7 @@
  * Splits Markdown content into H2 Context Chunks and H3 Search Chunks.
  * Preserves exact code block boundaries and injects breadcrumb metadata.
  */
-import type { DocChunk } from '@/types';
+import type { DocChunk, ExtractedHeadingAnchor } from '@/types';
 
 export interface ChunkConfig {
   maxSearchTokens: number;
@@ -35,6 +35,10 @@ export interface ChunkerResult {
   parentChunks: ParentChunk[];
 }
 
+export interface ChunkDocumentMetadata {
+  headingAnchors?: ExtractedHeadingAnchor[];
+}
+
 /**
  * Chunk a documentation page into H2 context sections and H3 search chunks.
  */
@@ -43,6 +47,7 @@ export function chunkDocument(
   sourceUrl: string,
   pageTitle: string,
   config: ChunkConfig = DEFAULT_CHUNK_CONFIG,
+  metadata?: ChunkDocumentMetadata,
 ): ChunkerResult {
   const parentChunks: ParentChunk[] = [];
   const searchChunks: DocChunk[] = [];
@@ -51,6 +56,7 @@ export function chunkDocument(
 
   const lines = markdown.split('\n');
   let inCodeBlock = false;
+  const resolveHeadingId = createHeadingIdResolver(metadata?.headingAnchors);
   
   let currentH1 = pageTitle;
   let currentH2 = '';
@@ -80,7 +86,7 @@ export function chunkDocument(
       if (headingMatch) {
         const level = headingMatch[1].length;
         const text = headingMatch[2].trim();
-        const headingId = slugify(text);
+        const headingId = resolveHeadingId(level, text);
         const sectionUrl = `${sourceUrl}#${headingId}`;
         
         if (level === 1) {
@@ -271,9 +277,55 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
-function slugify(text: string): string {
+function createHeadingIdResolver(headings: ExtractedHeadingAnchor[] = []) {
+  const candidates = headings.map((heading) => ({
+    ...heading,
+    normalizedText: normalizeHeadingText(heading.text),
+    used: false,
+  }));
+  const fallbackCounts = new Map<string, number>();
+
+  return (level: number, text: string): string => {
+    const normalizedText = normalizeHeadingText(text);
+    const exactMatch = candidates.find(
+      (heading) => !heading.used && heading.level === level && heading.normalizedText === normalizedText && heading.id,
+    );
+
+    if (exactMatch) {
+      exactMatch.used = true;
+      return exactMatch.id;
+    }
+
+    const textMatch = candidates.find(
+      (heading) => !heading.used && heading.normalizedText === normalizedText && heading.id,
+    );
+
+    if (textMatch) {
+      textMatch.used = true;
+      return textMatch.id;
+    }
+
+    const baseSlug = slugify(text);
+    const nextCount = (fallbackCounts.get(baseSlug) || 0) + 1;
+    fallbackCounts.set(baseSlug, nextCount);
+    return nextCount === 1 ? baseSlug : `${baseSlug}-${nextCount}`;
+  };
+}
+
+function normalizeHeadingText(text: string): string {
   return text
+    .normalize('NFKC')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function slugify(text: string): string {
+  const slug = text
+    .normalize('NFKC')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
+    .replace(/[^\p{Letter}\p{Number}]+/gu, '-')
+    .replace(/^-+|-+$/g, '');
+
+  return slug || 'section';
 }

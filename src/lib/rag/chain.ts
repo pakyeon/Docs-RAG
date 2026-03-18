@@ -5,9 +5,9 @@
  */
 import { ChatPromptTemplate } from '@langchain/core/prompts';
 import { StringOutputParser } from '@langchain/core/output_parsers';
-import type { SearchResult, Citation, ExtensionSettings } from '@/types';
+import type { SearchResult, ExtensionSettings } from '@/types';
 import { SYSTEM_PROMPT, HUMAN_TEMPLATE, formatContext, NO_CONTEXT_RESPONSE } from './prompts';
-import { type ReasoningEffort } from '../llm/model-config';
+import { buildContextSources } from './search-results';
 import { createChatModel } from '../llm/provider-factory';
 
 export interface RAGResponse {
@@ -28,6 +28,7 @@ export async function ragQuery(
   question: string,
   searchResults: SearchResult[],
   settings: ExtensionSettings,
+  signal?: AbortSignal,
 ): Promise<RAGResponse> {
   if (searchResults.length === 0) {
     return {
@@ -35,16 +36,9 @@ export async function ragQuery(
     };
   }
 
-  const context = formatContext(
-    searchResults.map((r) => ({
-      content: r.chunk.content,
-      sourceUrl: r.chunk.sourceUrl,
-      pageTitle: r.chunk.pageTitle,
-      section: r.chunk.breadcrumb || r.chunk.section,
-    })),
-  );
+  const context = formatContext(buildContextSources(searchResults));
 
-  const llm = createChatModel('primary', settings);
+  const llm = await createChatModel('primary', settings);
 
   const prompt = ChatPromptTemplate.fromMessages([
     ['system', SYSTEM_PROMPT],
@@ -53,10 +47,13 @@ export async function ragQuery(
 
   const chain = prompt.pipe(llm).pipe(new StringOutputParser());
 
-  const answer = await chain.invoke({
-    context,
-    question,
-  });
+  const answer = await chain.invoke(
+    {
+      context,
+      question,
+    },
+    signal ? { signal } : undefined,
+  );
 
   return { answer };
 }
@@ -69,6 +66,7 @@ export async function ragStreamQuery(
   searchResults: SearchResult[],
   settings: ExtensionSettings,
   callbacks: RAGStreamCallbacks,
+  signal?: AbortSignal,
 ): Promise<void> {
   if (searchResults.length === 0) {
     callbacks.onToken(NO_CONTEXT_RESPONSE);
@@ -76,17 +74,10 @@ export async function ragStreamQuery(
     return;
   }
 
-  const context = formatContext(
-    searchResults.map((r) => ({
-      content: r.chunk.content,
-      sourceUrl: r.chunk.sourceUrl,
-      pageTitle: r.chunk.pageTitle,
-      section: r.chunk.section,
-    })),
-  );
+  const context = formatContext(buildContextSources(searchResults));
 
   try {
-    const llm = createChatModel('primary', settings);
+    const llm = await createChatModel('primary', settings);
 
     const prompt = ChatPromptTemplate.fromMessages([
       ['system', SYSTEM_PROMPT],
@@ -97,10 +88,13 @@ export async function ragStreamQuery(
 
     let fullAnswer = '';
 
-    const stream = await chain.stream({
-      context,
-      question,
-    });
+    const stream = await chain.stream(
+      {
+        context,
+        question,
+      },
+      signal ? { signal } : undefined,
+    );
 
     for await (const chunk of stream) {
       fullAnswer += chunk;
@@ -112,5 +106,3 @@ export async function ragStreamQuery(
     callbacks.onError(error instanceof Error ? error : new Error(String(error)));
   }
 }
-
-

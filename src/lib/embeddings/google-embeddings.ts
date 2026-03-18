@@ -16,7 +16,8 @@ const MAX_GOOGLE_INPUT_CHARS = 3072;
 export async function embedTextsGoogle(
   texts: string[],
   apiKey: string,
-  onProgress?: (completed: number, total: number) => void
+  onProgress?: (completed: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<{ embeddings: number[][]; usage: { totalTokens: number } }> {
   const ai = new GoogleGenAI({ apiKey });
   const embeddings: number[][] = [];
@@ -24,6 +25,7 @@ export async function embedTextsGoogle(
 
   // Process one at a time to maintain order and report progress
   for (let i = 0; i < texts.length; i++) {
+    throwIfAborted(signal);
     const safeText = texts[i].length > MAX_GOOGLE_INPUT_CHARS
       ? texts[i].slice(0, MAX_GOOGLE_INPUT_CHARS)
       : texts[i];
@@ -59,8 +61,13 @@ export async function embedTextsGoogle(
 /**
  * Generate a single query embedding using Google's gemini-embedding-001 model.
  */
-export async function embedQueryGoogle(query: string, apiKey: string): Promise<number[]> {
+export async function embedQueryGoogle(
+  query: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<number[]> {
   const ai = new GoogleGenAI({ apiKey });
+  throwIfAborted(signal);
 
   const safeQuery = query.length > MAX_GOOGLE_INPUT_CHARS
     ? query.slice(0, MAX_GOOGLE_INPUT_CHARS)
@@ -78,6 +85,12 @@ export async function embedQueryGoogle(query: string, apiKey: string): Promise<n
     return response.embeddings[0].values;
   }
   throw new Error('Google embedding returned no data for query');
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
 }
 
 export { GOOGLE_EMBEDDING_DIM, GOOGLE_EMBEDDING_MODEL };

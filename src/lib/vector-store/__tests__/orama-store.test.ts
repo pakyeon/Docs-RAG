@@ -137,4 +137,26 @@ describe('OramaStore', () => {
     const results = await store.search(normalizedEmbedding(1536, 0), 3, 0.1);
     expect(results.length).toBeLessThanOrEqual(3);
   });
+
+  it('should preserve breadcrumb and parent metadata in search results', async () => {
+    const embedding = normalizedEmbedding(1536, 50);
+
+    await store.addChunk({
+      id: 'chunk-meta',
+      pageTitle: 'Docs',
+      section: 'Caching',
+      sourceUrl: 'https://docs.example.com/cache',
+      sectionUrl: 'https://docs.example.com/cache#strategies',
+      content: 'Caching strategies reference content.',
+      tokens: 6,
+      parentId: 'parent-cache',
+      breadcrumb: 'Docs > Performance > Caching',
+      embedding,
+    });
+
+    const results = await store.search(embedding, 1, 0.1);
+
+    expect(results[0].chunk.parentId).toBe('parent-cache');
+    expect(results[0].chunk.breadcrumb).toBe('Docs > Performance > Caching');
+  });
 });

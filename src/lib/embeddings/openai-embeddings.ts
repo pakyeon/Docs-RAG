@@ -28,6 +28,7 @@ export async function embedTexts(
   texts: string[],
   apiKey: string,
   onProgress?: (completed: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<EmbeddingResult> {
   const allEmbeddings: number[][] = [];
   let totalUsageTokens = 0;
@@ -55,7 +56,8 @@ export async function embedTexts(
   let completedCount = 0;
 
   for (const batch of batches) {
-    const result = await embedBatch(batch, apiKey);
+    throwIfAborted(signal);
+    const result = await embedBatch(batch, apiKey, 0, signal);
     allEmbeddings.push(...result.embeddings);
     totalUsageTokens += result.usage.totalTokens;
     
@@ -75,8 +77,9 @@ export async function embedTexts(
 export async function embedQuery(
   query: string,
   apiKey: string,
+  signal?: AbortSignal,
 ): Promise<number[]> {
-  const result = await embedBatch([query], apiKey);
+  const result = await embedBatch([query], apiKey, 0, signal);
   return result.embeddings[0];
 }
 
@@ -86,8 +89,10 @@ async function embedBatch(
   texts: string[],
   apiKey: string,
   retries: number = 0,
+  signal?: AbortSignal,
 ): Promise<EmbeddingResult> {
   try {
+    throwIfAborted(signal);
     // Safety: truncate any text that exceeds the model's token limit
     const safeTexts = texts.map((t) =>
       t.length > MAX_INPUT_CHARS ? t.slice(0, MAX_INPUT_CHARS) : t
@@ -99,6 +104,7 @@ async function embedBatch(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
+      signal,
       body: JSON.stringify({
         model: EMBEDDING_MODEL,
         input: safeTexts,
@@ -114,13 +120,13 @@ async function embedBatch(
       if (response.status === 429 && retries < MAX_RETRIES) {
         const retryAfter = parseInt(response.headers.get('retry-after') || '1', 10);
         await sleep(retryAfter * 1000 * Math.pow(2, retries));
-        return embedBatch(safeTexts, apiKey, retries + 1);
+        return embedBatch(safeTexts, apiKey, retries + 1, signal);
       }
 
       // Server error — retry with backoff
       if (response.status >= 500 && retries < MAX_RETRIES) {
         await sleep(1000 * Math.pow(2, retries));
-        return embedBatch(safeTexts, apiKey, retries + 1);
+        return embedBatch(safeTexts, apiKey, retries + 1, signal);
       }
 
       throw new EmbeddingError(
@@ -142,12 +148,13 @@ async function embedBatch(
       usage: { totalTokens: data.usage.total_tokens },
     };
   } catch (error) {
+    throwIfAborted(signal);
     if (error instanceof EmbeddingError) throw error;
 
     // Network error — retry
     if (retries < MAX_RETRIES) {
       await sleep(1000 * Math.pow(2, retries));
-      return embedBatch(texts, apiKey, retries + 1);
+      return embedBatch(texts, apiKey, retries + 1, signal);
     }
 
     throw new EmbeddingError(
@@ -169,6 +176,12 @@ export class EmbeddingError extends Error {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new DOMException('The operation was aborted.', 'AbortError');
+  }
 }
 
 export { EMBEDDING_DIM, EMBEDDING_MODEL, BATCH_SIZE };

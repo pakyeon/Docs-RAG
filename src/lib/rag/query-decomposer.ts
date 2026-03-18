@@ -18,9 +18,13 @@ const DECOMPOSER_HUMAN_PROMPT = `Analyze this query: {query}`;
  * Decomposes a complex query into multiple sub-queries using a fast LLM.
  * If the query is simple, returns an array with just the original query.
  */
-export async function decomposeQuery(query: string, settings: ExtensionSettings): Promise<string[]> {
+export async function decomposeQuery(
+  query: string,
+  settings: ExtensionSettings,
+  signal?: AbortSignal,
+): Promise<string[]> {
   try {
-    const llm = createChatModel('ultra-fast', settings);
+    const llm = await createChatModel('ultra-fast', settings);
 
     const prompt = ChatPromptTemplate.fromMessages([
       ['system', DECOMPOSER_SYSTEM_PROMPT],
@@ -29,7 +33,7 @@ export async function decomposeQuery(query: string, settings: ExtensionSettings)
 
     const chain = prompt.pipe(llm).pipe(new StringOutputParser());
 
-    const result = await chain.invoke({ query });
+    const result = await chain.invoke({ query }, signal ? { signal } : undefined);
     
     // Split by newlines, trim, and filter out any empty strings
     const subQueries = result

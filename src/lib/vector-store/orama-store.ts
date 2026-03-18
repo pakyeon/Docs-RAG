@@ -36,6 +36,8 @@ export class OramaStore {
         sectionUrl: 'string',
         content: 'string',
         tokens: 'number',
+        parentId: 'string',
+        breadcrumb: 'string',
         embedding: `vector[${this.embeddingDim}]`,
       } as const,
     });
@@ -52,6 +54,8 @@ export class OramaStore {
       sectionUrl: chunk.sectionUrl,
       content: chunk.content,
       tokens: chunk.tokens,
+      parentId: chunk.parentId || '',
+      breadcrumb: chunk.breadcrumb || '',
       embedding: chunk.embedding,
     });
   }
@@ -67,6 +71,8 @@ export class OramaStore {
       sectionUrl: chunk.sectionUrl,
       content: chunk.content,
       tokens: chunk.tokens,
+      parentId: chunk.parentId || '',
+      breadcrumb: chunk.breadcrumb || '',
       embedding: chunk.embedding,
     })));
   }
@@ -98,6 +104,8 @@ export class OramaStore {
         sectionUrl: hit.document.sectionUrl as string,
         content: hit.document.content as string,
         tokens: hit.document.tokens as number,
+        parentId: (hit.document.parentId as string) || undefined,
+        breadcrumb: (hit.document.breadcrumb as string) || undefined,
       },
       score: hit.score,
     }));
@@ -126,6 +134,8 @@ export class OramaStore {
         sectionUrl: hit.document.sectionUrl as string,
         content: hit.document.content as string,
         tokens: hit.document.tokens as number,
+        parentId: (hit.document.parentId as string) || undefined,
+        breadcrumb: (hit.document.breadcrumb as string) || undefined,
       },
       score: hit.score,
     }));
