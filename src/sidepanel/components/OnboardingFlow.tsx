@@ -73,22 +73,22 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
             <div>
               <h1 className="text-xl font-bold mb-2">Welcome to Docs RAG</h1>
               <p className="text-sm text-muted-foreground leading-relaxed">
-                Index any framework documentation directly in your browser
-                and ask questions with AI-powered answers.
+                Index docs locally in your browser, then use your own AI provider key
+                to ask questions against the docs you selected.
               </p>
             </div>
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-2 p-2 bg-muted rounded-lg text-sm text-left">
                 <Search size={18} className="text-primary shrink-0" />
-                <span>Smart search across docs</span>
+                <span>1. Crawl and store docs locally in the extension</span>
               </div>
               <div className="flex items-center gap-2 p-2 bg-muted rounded-lg text-sm text-left">
                 <MessageSquare size={18} className="text-primary shrink-0" />
-                <span>AI chatbot with citations</span>
+                <span>2. Search local chunks and send only needed excerpts to your provider</span>
               </div>
               <div className="flex items-center gap-2 p-2 bg-muted rounded-lg text-sm text-left">
                 <Lock size={18} className="text-primary shrink-0" />
-                <span>100% local & private</span>
+                <span>3. Pay provider costs with your own API key, stored locally</span>
               </div>
             </div>
             <Button size="lg" className="w-full" onClick={() => setStep('apikey')}>
@@ -104,8 +104,9 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
             <div className="text-center">
               <h2 className="text-xl font-bold mb-2">Connect AI Provider</h2>
               <p className="text-sm text-muted-foreground leading-relaxed">
-                Choose your preferred AI provider to enable embeddings and AI answers.
-                Your key is stored locally and never sent to our servers.
+                Choose the provider Docs RAG will use for embeddings and answers.
+                Your API key stays in `chrome.storage.local`, but your selected provider will receive
+                your query and retrieved doc excerpts when a search runs.
               </p>
             </div>
             <div className="space-y-4 text-left">
@@ -144,6 +145,9 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                   onKeyDown={(e) => e.key === 'Enter' && handleValidateKey()}
                 />
                 {error && <p className="text-xs text-destructive mt-1">{error}</p>}
+                <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
+                  Docs RAG has no backend. The provider bills usage directly to your account.
+                </p>
                 <a
                   className="block mt-2 text-xs text-primary no-underline hover:underline"
                   href={provider === 'openai' ? "https://platform.openai.com/api-keys" : "https://aistudio.google.com/app/apikey"}
@@ -174,7 +178,7 @@ export default function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
             </div>
             <h2 className="text-xl font-bold">All Set!</h2>
             <p className="text-sm text-muted-foreground">
-              Visit any docs site and click "Index This Docs" to get started.
+              Next, open Indexes, add a docs URL, and build a local index before starting a chat.
             </p>
           </CardContent>
         </Card>

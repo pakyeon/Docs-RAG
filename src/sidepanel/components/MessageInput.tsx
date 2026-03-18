@@ -10,6 +10,7 @@ interface MessageInputProps {
   isLoading: boolean;
   onStop: () => void;
   disabled?: boolean;
+  placeholder?: string;
 }
 
 const MessageInput = ({
@@ -19,6 +20,7 @@ const MessageInput = ({
   isLoading,
   onStop,
   disabled = false,
+  placeholder = 'Ask a question...',
 }: MessageInputProps) => {
   const [textareaRows, setTextareaRows] = useState(1);
   const [mode, setMode] = useState<'multi' | 'single'>('single');
@@ -88,7 +90,7 @@ const MessageInput = ({
           "transition bg-transparent placeholder:text-muted-foreground/60 text-[15px] font-medium text-foreground resize-none focus:outline-none w-full px-3 max-h-[40vh] flex-grow flex-shrink disabled:opacity-50",
           mode === 'multi' ? 'py-2' : 'py-1.5'
         )}
-        placeholder={disabled ? "Select an index first" : "Ask a question..."}
+        placeholder={placeholder}
       />
 
       {mode === 'single' && (

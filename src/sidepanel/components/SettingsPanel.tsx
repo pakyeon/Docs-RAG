@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Settings, Eye, EyeOff, Check } from 'lucide-react';
 import type { ExtensionSettings } from '@/types';
+import { sendMessage } from '@/lib/messaging/messages';
 import { Button } from '@/sidepanel/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/sidepanel/components/ui/card';
 import { Input } from '@/sidepanel/components/ui/input';
@@ -66,9 +67,9 @@ export default function SettingsPanel({
     onThemeChange(themeVal);
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     if (confirm('Reset all settings and data? This will delete all your indexes.')) {
-      chrome.storage.local.clear();
+      await sendMessage('RESET_ALL_DATA');
       onNavigate('onboarding');
     }
   };
@@ -93,6 +94,9 @@ export default function SettingsPanel({
           <CardTitle className="text-sm">AI Providers</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Indexes stay local in the browser. Your selected provider receives queries and the retrieved doc excerpts needed for embeddings or answer generation.
+          </p>
           <div className="space-y-3">
             <div className="space-y-1.5">
               <Label className="text-xs">LLM Provider (Chat)</Label>
@@ -178,6 +182,9 @@ export default function SettingsPanel({
               </div>
               
               <div className="flex flex-col gap-2 pt-2">
+                <div className="text-xs text-muted-foreground leading-relaxed">
+                  Provider usage is billed to your own account. Docs RAG does not proxy or subsidize requests.
+                </div>
                 {isDirty && (
                   <div className="text-xs text-amber-600 dark:text-amber-400 font-medium">
                     You have unsaved changes. Please click Save API Settings.
@@ -226,8 +233,8 @@ export default function SettingsPanel({
         <CardContent>
           <p className="text-sm mb-1">Docs RAG v{version}</p>
           <p className="text-xs text-muted-foreground">
-            RAG chatbot for framework documentation.
-            All data is stored locally in your browser.
+            Local-first docs RAG for browser side panels.
+            Indexes stay local; provider calls use your own API keys.
           </p>
         </CardContent>
       </Card>

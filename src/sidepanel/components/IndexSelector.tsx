@@ -7,10 +7,18 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 interface IndexSelectorProps {
   indexes: DocsIndex[];
   selectedIds: string[];
+  currentSiteIds?: string[];
+  recentIds?: string[];
   onChange: (ids: string[]) => void;
 }
 
-export default function IndexSelector({ indexes, selectedIds, onChange }: IndexSelectorProps) {
+export default function IndexSelector({
+  indexes,
+  selectedIds,
+  currentSiteIds = [],
+  recentIds = [],
+  onChange,
+}: IndexSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -41,6 +49,14 @@ export default function IndexSelector({ indexes, selectedIds, onChange }: IndexS
     onChange([]);
   };
 
+  const selectCurrentSite = () => {
+    onChange(currentSiteIds);
+  };
+
+  const selectRecent = () => {
+    onChange(recentIds.filter((id) => indexes.some((index) => index.id === id)));
+  };
+
   // Determine label text
   let labelText = 'Select Indexes...';
   if (selectedIds.length === 1) {
@@ -65,8 +81,12 @@ export default function IndexSelector({ indexes, selectedIds, onChange }: IndexS
       {isOpen && (
         <div className="absolute top-[calc(100%+4px)] left-0 w-full max-h-[300px] bg-popover text-popover-foreground border border-border rounded-md shadow-lg z-50 flex flex-col animate-fade-in">
           <div className="flex justify-between px-2 py-1.5 border-b border-border bg-muted/50">
-            <Button variant="ghost" size="sm" onClick={selectAll}>Select All</Button>
-            <Button variant="ghost" size="sm" onClick={clearAll}>Clear All</Button>
+            <div className="flex flex-wrap gap-1">
+              <Button variant="ghost" size="sm" onClick={selectAll}>All</Button>
+              <Button variant="ghost" size="sm" onClick={selectCurrentSite} disabled={currentSiteIds.length === 0}>Current Site</Button>
+              <Button variant="ghost" size="sm" onClick={selectRecent} disabled={recentIds.length === 0}>Recent</Button>
+            </div>
+            <Button variant="ghost" size="sm" onClick={clearAll}>Clear</Button>
           </div>
           
           <ul className="list-none m-0 p-0 overflow-y-auto flex-1" role="listbox" aria-multiselectable="true">

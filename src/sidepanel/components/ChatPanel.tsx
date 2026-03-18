@@ -1,40 +1,83 @@
-import { useState, useRef, useEffect } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import ChatMessage from './ChatMessage';
 import IndexSelector from './IndexSelector';
-import type { DocsIndex } from '@/types';
+import type { DocsIndex, ExtensionSettings } from '@/types';
 import { sendMessage } from '@/lib/messaging/messages';
 import { useChat } from '../hooks/useChat';
-import { MessageSquare, Trash2 } from 'lucide-react';
+import { MessageSquare, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/sidepanel/components/ui/button';
 import { Alert, AlertDescription } from '@/sidepanel/components/ui/alert';
-import { ScrollArea } from '@/sidepanel/components/ui/scroll-area';
 import MessageInput from './MessageInput';
+import { getChatBlockedState } from '../lib/chat-state';
+import {
+  buildThreadTitle,
+  deleteStoredThread,
+  loadActiveThreadId,
+  loadRecentScope,
+  loadStoredThreads,
+  saveActiveThreadId,
+  saveRecentScope,
+  saveStoredThread,
+  type StoredChatThread,
+} from '../lib/chat-persistence';
+import ThreadSelector from './ThreadSelector';
+import SearchStatusBar from './SearchStatusBar';
+import { Badge } from '@/sidepanel/components/ui/badge';
 
 interface ChatPanelProps {}
 
 export default function ChatPanel(_props: ChatPanelProps) {
   const [indexes, setIndexes] = useState<DocsIndex[]>([]);
   const [currentIndexes, setCurrentIndexes] = useState<string[]>([]);
+  const [recentScopeIds, setRecentScopeIds] = useState<string[]>([]);
   const [input, setInput] = useState('');
+  const [settings, setSettings] = useState<Partial<ExtensionSettings>>({});
+  const [threads, setThreads] = useState<StoredChatThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [currentSiteIds, setCurrentSiteIds] = useState<string[]>([]);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const hasHydratedThread = useRef(false);
 
   // Use custom hook for chat logic (handles streaming)
-  const { messages, isLoading, error, sendMessage: sendChat, clearMessages, cancelMessage, setFeedback, regenerateMessage, editMessage } = useChat({
+  const {
+    messages,
+    searchStatuses,
+    isLoading,
+    error,
+    sendMessage: sendChat,
+    cancelMessage,
+    replaceMessages,
+    setFeedback,
+    regenerateMessage,
+    editMessage,
+  } = useChat({
     indexIds: currentIndexes,
   });
 
   // Load indexes on mount, and refresh when indexing completes
   useEffect(() => {
     loadIndexes();
+    loadSettings();
+    loadThreadState();
+    loadCurrentTabContext();
 
     const listener = (message: { type: string }) => {
       if (message.type === 'INDEXING_COMPLETE') {
         loadIndexes();
       }
     };
+    const storageListener: typeof chrome.storage.onChanged.addListener extends (callback: infer T) => void ? T : never = (changes, areaName) => {
+      if (areaName === 'local' && changes.docs_rag_settings) {
+        setSettings(changes.docs_rag_settings.newValue || {});
+      }
+    };
     chrome.runtime.onMessage.addListener(listener);
-    return () => chrome.runtime.onMessage.removeListener(listener);
+    chrome.storage.onChanged.addListener(storageListener);
+    return () => {
+      chrome.runtime.onMessage.removeListener(listener);
+      chrome.storage.onChanged.removeListener(storageListener);
+    };
   }, []);
 
   const loadIndexes = async () => {
@@ -42,14 +85,107 @@ export default function ChatPanel(_props: ChatPanelProps) {
       const result = await sendMessage<DocsIndex[]>('GET_INDEXES');
       const list = Array.isArray(result) ? result.filter(i => i.status === 'ready') : [];
       setIndexes(list);
-      // Auto-select first index if none selected
-      if (currentIndexes.length === 0 && list.length > 0) {
-        setCurrentIndexes([list[0].id]);
-      }
     } catch (error) {
       console.error('Failed to load indexes:', error);
     }
   };
+
+  const loadSettings = async () => {
+    const stored = await chrome.storage.local.get('docs_rag_settings');
+    setSettings(stored.docs_rag_settings || {});
+  };
+
+  const loadThreadState = async () => {
+    const [storedThreads, storedActiveThreadId, recentScope] = await Promise.all([
+      loadStoredThreads(),
+      loadActiveThreadId(),
+      loadRecentScope(),
+    ]);
+    setThreads(storedThreads);
+    setRecentScopeIds(recentScope);
+    if (storedActiveThreadId) {
+      setActiveThreadId(storedActiveThreadId);
+    }
+  };
+
+  const loadCurrentTabContext = async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.url) return;
+    let hostname = '';
+    try {
+      hostname = new URL(tab.url).hostname;
+    } catch {
+      setCurrentSiteIds([]);
+      return;
+    }
+    setCurrentSiteIds(
+      indexes
+        .filter((index) => hostname === index.domain || hostname.endsWith(`.${index.domain}`) || index.domain.endsWith(`.${hostname}`))
+        .map((index) => index.id),
+    );
+  };
+
+  useEffect(() => {
+    loadCurrentTabContext();
+  }, [indexes]);
+
+  useEffect(() => {
+    if (hasHydratedThread.current) return;
+    if (indexes.length === 0) return;
+
+    hasHydratedThread.current = true;
+    const candidateThread =
+      threads.find((thread) => thread.id === activeThreadId) ||
+      threads[0];
+
+    if (candidateThread) {
+      const validIds = candidateThread.indexIds.filter((id) => indexes.some((index) => index.id === id));
+      if (validIds.length > 0) {
+        setCurrentIndexes(validIds);
+      }
+      replaceMessages(candidateThread.messages);
+      setActiveThreadId(candidateThread.id);
+      void saveActiveThreadId(candidateThread.id);
+      if (validIds.length > 0) {
+        return;
+      }
+    }
+
+    if (recentScopeIds.length > 0) {
+      const validRecentIds = recentScopeIds.filter((id) => indexes.some((index) => index.id === id));
+      if (validRecentIds.length > 0) {
+        setCurrentIndexes(validRecentIds);
+        return;
+      }
+    }
+
+    if (currentIndexes.length === 0 && indexes.length > 0) {
+      setCurrentIndexes([indexes[0].id]);
+    }
+  }, [indexes, threads, activeThreadId, replaceMessages, recentScopeIds, currentIndexes]);
+
+  useEffect(() => {
+    if (currentIndexes.length === 0) return;
+    setRecentScopeIds(currentIndexes);
+    void saveRecentScope(currentIndexes);
+  }, [currentIndexes]);
+
+  useEffect(() => {
+    if (isLoading || messages.length === 0) return;
+
+    const threadId = activeThreadId || `thread-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const thread: StoredChatThread = {
+      id: threadId,
+      title: buildThreadTitle(messages),
+      indexIds: currentIndexes,
+      messages,
+      updatedAt: Date.now(),
+    };
+
+    setActiveThreadId(threadId);
+    void saveActiveThreadId(threadId);
+    void saveStoredThread(thread).then(setThreads);
+  }, [messages, currentIndexes, isLoading, activeThreadId]);
 
   // Scroll to bottom when messages change
   useEffect(() => {
@@ -62,28 +198,104 @@ export default function ChatPanel(_props: ChatPanelProps) {
     setInput('');
   };
 
+  const handleNewThread = () => {
+    if (isLoading) {
+      cancelMessage();
+    }
+    startTransition(() => {
+      replaceMessages([]);
+      setInput('');
+      setActiveThreadId(null);
+      void saveActiveThreadId(null);
+    });
+  };
+
+  const handleClearConversation = async () => {
+    if (activeThreadId) {
+      const nextThreads = await deleteStoredThread(activeThreadId);
+      setThreads(nextThreads);
+    }
+    handleNewThread();
+  };
+
+  const handleSelectThread = (threadId: string) => {
+    const thread = threads.find((item) => item.id === threadId);
+    if (!thread) return;
+    if (isLoading) {
+      cancelMessage();
+    }
+
+    startTransition(() => {
+      setCurrentIndexes(thread.indexIds.filter((id) => indexes.some((index) => index.id === id)));
+      replaceMessages(thread.messages);
+      setInput('');
+      setActiveThreadId(thread.id);
+      void saveActiveThreadId(thread.id);
+    });
+  };
+
+  const blockedState = getChatBlockedState(indexes, currentIndexes, settings);
+  const inputDisabled = blockedState.kind !== 'ready';
+  const scopeSummary = useMemo(() => {
+    if (currentIndexes.length === 0) return 'No scope selected';
+    const allIds = indexes.map((index) => index.id);
+    if (currentIndexes.length === allIds.length && allIds.length > 1) return 'All indexes';
+    if (currentSiteIds.length > 0 && currentIndexes.length === currentSiteIds.length && currentIndexes.every((id) => currentSiteIds.includes(id))) {
+      return 'Current site';
+    }
+    if (recentScopeIds.length > 0 && currentIndexes.length === recentScopeIds.length && currentIndexes.every((id) => recentScopeIds.includes(id))) {
+      return 'Recent scope';
+    }
+    return currentIndexes.length === 1 ? '1 index' : `${currentIndexes.length} indexes`;
+  }, [currentIndexes, indexes, currentSiteIds, recentScopeIds]);
+
   return (
     <div className="flex flex-col h-full overflow-hidden bg-gradient-to-br from-background via-muted/10 to-muted/30">
       {/* Index Selector Header */}
-      <div className="px-4 py-2.5 glass-panel border-b-0 border-b border-border shadow-sm flex justify-between items-center z-10 sticky top-0 backdrop-blur-xl">
-        <div className="flex-1">
-          <IndexSelector
-            indexes={indexes}
-            selectedIds={currentIndexes}
-            onChange={setCurrentIndexes}
-          />
+      <div className="px-4 py-2.5 glass-panel border-b-0 border-b border-border shadow-sm flex flex-col gap-2 z-10 sticky top-0 backdrop-blur-xl">
+        <div className="flex items-center gap-2">
+          <div className="flex-1 min-w-0">
+            <IndexSelector
+              indexes={indexes}
+              selectedIds={currentIndexes}
+              currentSiteIds={currentSiteIds}
+              recentIds={recentScopeIds}
+              onChange={setCurrentIndexes}
+            />
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 shrink-0 text-muted-foreground/70 transition-all hover:text-foreground hover:bg-accent/70"
+            onClick={handleNewThread}
+            title="Start a new thread"
+          >
+            <Plus className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 shrink-0 text-muted-foreground/70 transition-all hover:text-destructive hover:bg-destructive/10 hover:shadow-sm"
+            onClick={handleClearConversation}
+            title="Clear conversation"
+            disabled={messages.length === 0 && !activeThreadId}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8 ml-2 shrink-0 text-muted-foreground/70 transition-all hover:text-destructive hover:bg-destructive/10 hover:shadow-sm"
-          onClick={clearMessages}
-          title="Clear conversation"
-          disabled={messages.length === 0}
-        >
-          <Trash2 className="h-4 w-4" />
-        </Button>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="shrink-0">{scopeSummary}</Badge>
+          <div className="min-w-0 flex-1">
+            <ThreadSelector
+              threads={threads}
+              activeThreadId={activeThreadId}
+              onSelect={handleSelectThread}
+            />
+          </div>
+        </div>
       </div>
+
+      <SearchStatusBar statuses={searchStatuses} />
 
       {/* Messages Area */}
       <div className="flex-1 overflow-y-auto px-4 sm:px-5 pb-4">
@@ -94,12 +306,10 @@ export default function ChatPanel(_props: ChatPanelProps) {
                 <MessageSquare size={36} strokeWidth={1.5} />
               </div>
               <p className="text-xl font-medium tracking-tight mb-2 text-foreground/90">
-                Research begins here
+                {blockedState.title}
               </p>
               <p className="text-sm text-muted-foreground max-w-[260px] leading-relaxed">
-                {indexes.length === 0 
-                  ? 'Connect a documentation index from the Indexes tab to start exploring.' 
-                  : 'Select your preferred documentation index and ask any technical question.'}
+                {blockedState.detail}
               </p>
             </div>
           )}
@@ -140,7 +350,8 @@ export default function ChatPanel(_props: ChatPanelProps) {
           onSubmit={handleSend}
           isLoading={isLoading}
           onStop={cancelMessage}
-          disabled={currentIndexes.length === 0}
+          disabled={inputDisabled}
+          placeholder={blockedState.placeholder}
         />
       </div>
     </div>

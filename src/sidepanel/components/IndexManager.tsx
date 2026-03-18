@@ -20,6 +20,11 @@ interface IndexingProgress {
 
 type AddStep = 'url' | 'analyzing' | 'scope' | null;
 
+function getOriginPermissionPattern(url: string): string {
+  const parsed = new URL(url);
+  return `${parsed.protocol}//${parsed.host}/*`;
+}
+
 export default function IndexManager() {
   const [indexes, setIndexes] = useState<DocsIndex[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,6 +101,17 @@ export default function IndexManager() {
     }
   };
 
+  const ensureOriginPermission = async (url: string) => {
+    const origins = [getOriginPermissionPattern(url)];
+    const hasPermission = await chrome.permissions.contains({ origins });
+    if (hasPermission) return;
+
+    const granted = await chrome.permissions.request({ origins });
+    if (!granted) {
+      throw new Error(`Permission denied for ${new URL(url).origin}`);
+    }
+  };
+
   // Step 1 → Step 2: Analyze site scope
   const handleAnalyze = async () => {
     if (!newUrl.trim()) return;
@@ -103,6 +119,7 @@ export default function IndexManager() {
     setIndexingError(null);
 
     try {
+      await ensureOriginPermission(newUrl.trim());
       const result = await sendMessage<ScopeAnalysisResult>('ANALYZE_SCOPE', {
         url: newUrl.trim(),
       });
@@ -155,6 +172,7 @@ export default function IndexManager() {
     setScopeResult(null);
 
     try {
+      await ensureOriginPermission(newUrl.trim());
       await sendMessage('START_INDEXING', {
         url: newUrl.trim(),
         name: newName.trim() || new URL(newUrl).hostname,
@@ -213,6 +231,7 @@ export default function IndexManager() {
     setScopeResult(null);
 
     try {
+      await ensureOriginPermission(idx.baseUrl);
       const result = await sendMessage<ScopeAnalysisResult>('ANALYZE_SCOPE', { url: idx.baseUrl });
       setScopeResult(result);
 
@@ -274,6 +293,7 @@ export default function IndexManager() {
     setUpdateTargetIndex(null);
 
     try {
+      await ensureOriginPermission(updateTargetIndex.baseUrl);
       await sendMessage('UPDATE_INDEX', {
         indexId: targetId,
         scopeRules: includePaths.length > 0 ? { includePaths, excludePaths } : undefined,

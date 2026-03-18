@@ -8,13 +8,14 @@ import {
 } from '@/sidepanel/components/ui/dialog';
 import { File } from 'lucide-react';
 import { SearchResult } from '@/types';
+import { buildSourceSnippet, getSearchResultSection, getSearchResultUrl } from '@/lib/rag/search-results';
 
 const MessageSources = ({ sources }: { sources: SearchResult[] }) => {
-  // Deduplicate by sourceUrl — keep only the highest-scored chunk per page
+  // Deduplicate by anchor URL when available so section-level evidence stays inspectable.
   const uniqueSources = useMemo(() => {
     const seen = new Map<string, SearchResult>();
     for (const source of sources) {
-      const url = source.chunk?.sourceUrl;
+      const url = getSearchResultUrl(source);
       if (!url) continue; // skip chunks with no URL
       const existing = seen.get(url);
       if (!existing || source.score > existing.score) {
@@ -38,12 +39,18 @@ const MessageSources = ({ sources }: { sources: SearchResult[] }) => {
         <a
           className="bg-background/50 hover:bg-muted border border-border/50 transition duration-200 rounded-lg p-3 flex flex-col space-y-2 font-medium"
           key={i}
-          href={source.chunk.sourceUrl}
+          href={getSearchResultUrl(source)}
           target="_blank"
           rel="noreferrer"
         >
           <p className="text-foreground text-xs overflow-hidden whitespace-nowrap text-ellipsis">
             {source.chunk.pageTitle || 'Untitled'}
+          </p>
+          <p className="text-[11px] text-muted-foreground leading-relaxed line-clamp-2 min-h-[2rem]">
+            {getSearchResultSection(source)}
+          </p>
+          <p className="text-[11px] text-foreground/80 leading-relaxed line-clamp-3 min-h-[3rem]">
+            {buildSourceSnippet(source.chunk.content, 120)}
           </p>
           <div className="flex flex-row items-center justify-between">
             <div className="flex flex-row items-center space-x-1">
@@ -91,12 +98,18 @@ const MessageSources = ({ sources }: { sources: SearchResult[] }) => {
                 <a
                   className="bg-background/50 hover:bg-muted border border-border/50 transition duration-200 rounded-lg p-3 flex flex-col space-y-2 font-medium"
                   key={i}
-                  href={source.chunk.sourceUrl}
+                  href={getSearchResultUrl(source)}
                   target="_blank"
                   rel="noreferrer"
                 >
                   <p className="text-foreground text-xs overflow-hidden whitespace-nowrap text-ellipsis">
                     {source.chunk.pageTitle || 'Untitled'}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground leading-relaxed line-clamp-2">
+                    {getSearchResultSection(source)}
+                  </p>
+                  <p className="text-[11px] text-foreground/80 leading-relaxed line-clamp-4">
+                    {buildSourceSnippet(source.chunk.content, 180)}
                   </p>
                   <div className="flex flex-row items-center justify-between">
                     <div className="flex flex-row items-center space-x-1">
