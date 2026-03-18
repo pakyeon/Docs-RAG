@@ -5,7 +5,7 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/yourusername/docs-rag-extension"><img src="https://img.shields.io/badge/version-v1.0.0-brightgreen" alt="Version"></a> · RAG chatbot for framework documentation — index any docs site and ask questions with AI
+  <a href="https://github.com/yourusername/docs-rag-extension"><img src="https://img.shields.io/badge/version-v1.2.0-brightgreen" alt="Version"></a> · RAG chatbot for framework documentation — index any docs site and ask questions with AI
 </p>
 
 프레임워크/라이브러리 공식 문서 사이트를 크롤링하여 로컬 벡터 DB에 인덱싱한 뒤, LLM 기반 RAG로 질문-응답하는 Chrome 확장 프로그램입니다.
