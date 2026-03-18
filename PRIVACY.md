@@ -1,6 +1,6 @@
 # Privacy Policy for Docs RAG
 
-**Last Updated: March 13, 2026**
+**Last Updated: March 18, 2026**
 
 Docs RAG is committed to protecting your privacy. This Privacy Policy explains how we handle your information when you use our Chrome Extension.
 
@@ -21,14 +21,18 @@ We do not collect, store, or transmit any of the following to our own servers:
 Docs RAG interacts with third-party AI providers (OpenAI, Google) based on your configuration:
 - **Embeddings**: Text chunks are sent to the provider you've selected to generate vector embeddings.
 - **Chat**: Your queries and retrieved context are sent to the LLM provider to generate responses.
+- **Scope Analysis**: When you run site scope analysis, discovered URL groups and lightweight site structure context may be sent to the selected provider to classify documentation sections.
 - **Privacy**: These interactions are governed by the privacy policies of the respective providers (OpenAI or Google). We do not have access to your API keys or the data sent to these providers.
 
 ## 4. Permissions Usage
 - `sidePanel`: To provide a convenient chat interface alongside your documentation.
 - `storage`: To save your settings and index metadata local to your browser.
-- `activeTab` & `tabs`: To analyze and extract content from the documentation sites you browse.
-- `scripting`: To extract clean text and code blocks from the DOM.
+- `tabs`: To query the current tab for quick autofill, create background crawl tabs, navigate them, and monitor loading during indexing.
+- `scripting`: To inject packaged extraction logic only after you initiate indexing for a site.
 - `downloads`: To allow you to export your data for backup or sharing.
+- Optional host permissions (`http://*/*`, `https://*/*`): Access is requested per site when you explicitly analyze or index that site. Docs RAG does not keep blanket site access by default.
+
+Docs RAG does not register blanket content scripts on every website. It uses `chrome.scripting` only for user-initiated extraction, and it does not inject remote or runtime-downloaded code.
 
 ## 5. Data Security
 Since all data is stored locally, the security of your indexed data depends on the security of your local device and browser environment.

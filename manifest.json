@@ -1,23 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Docs RAG",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "RAG chatbot for framework documentation — index any docs site and ask questions with AI",
   "permissions": [
     "sidePanel",
     "storage",
-    "activeTab",
     "tabs",
     "scripting",
     "downloads"
   ],
-  "host_permissions": ["<all_urls>"],
-  "content_scripts": [
-    {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["src/content/index.ts"]
-    }
-  ],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
   "side_panel": {
     "default_path": "src/sidepanel/index.html"
   },
