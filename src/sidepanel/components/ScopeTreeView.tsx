@@ -171,7 +171,7 @@ export default function ScopeTreeView({ groups, selectedPaths, onChange, siteNam
             className={`tree-node-checkbox ${state === 'some' ? 'indeterminate' : ''}`}
             onClick={() => handleToggleNode(node, state === 'all')}
           >
-            {state === 'all' && <Check size={12} color="white" />}
+            {state === 'all' && <Check size={12} className="text-[var(--color-primary-foreground)]" />}
             {state === 'some' && <div className="indeterminate-dash" />}
           </div>
 

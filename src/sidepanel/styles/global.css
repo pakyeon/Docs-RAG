@@ -492,11 +492,13 @@ body {
 .tree-node-row.tree-node-selected .tree-node-checkbox {
   background: var(--color-primary);
   border-color: var(--color-primary);
+  color: var(--color-primary-foreground);
 }
 
 .tree-node-checkbox.indeterminate {
   background: var(--color-primary);
   border-color: var(--color-primary);
+  color: var(--color-primary-foreground);
 }
 
 .tree-node-checkbox:hover {
@@ -507,7 +509,7 @@ body {
 .indeterminate-dash {
   width: 8px;
   height: 2px;
-  background: #ffffff;
+  background: currentColor;
   border-radius: 1px;
 }
 
@@ -626,6 +628,7 @@ body {
 .scope-checkbox:checked {
   background: var(--color-primary);
   border-color: var(--color-primary);
+  color: var(--color-primary-foreground);
 }
 
 .scope-checkbox:checked::after {
@@ -636,7 +639,7 @@ body {
   left: 5px;
   width: 4px;
   height: 8px;
-  border: solid #ffffff;
+  border: solid currentColor;
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
