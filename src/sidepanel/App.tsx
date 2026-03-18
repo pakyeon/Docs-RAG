@@ -1,11 +1,12 @@
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import Header from './components/Header';
-import OnboardingFlow from './components/OnboardingFlow';
-import ChatPanel from './components/ChatPanel';
-import IndexManager from './components/IndexManager';
-import SettingsPanel from './components/SettingsPanel';
 import { TooltipProvider } from '@/sidepanel/components/ui/tooltip';
 import type { ExtensionSettings } from '@/types';
+
+const OnboardingFlow = lazy(() => import('./components/OnboardingFlow'));
+const ChatPanel = lazy(() => import('./components/ChatPanel'));
+const IndexManager = lazy(() => import('./components/IndexManager'));
+const SettingsPanel = lazy(() => import('./components/SettingsPanel'));
 
 type View = 'chat' | 'indexes' | 'settings' | 'onboarding';
 
@@ -61,7 +62,9 @@ export default function App() {
   if (currentView === 'onboarding') {
     return (
       <TooltipProvider>
-        <OnboardingFlow onComplete={handleOnboardingComplete} />
+        <Suspense fallback={<div className="flex h-screen items-center justify-center text-sm text-muted-foreground">Loading Docs RAG...</div>}>
+          <OnboardingFlow onComplete={handleOnboardingComplete} />
+        </Suspense>
       </TooltipProvider>
     );
   }
@@ -71,15 +74,17 @@ export default function App() {
       <div className="flex flex-col h-screen overflow-hidden">
         <Header currentView={currentView} onNavigate={setCurrentView} />
         <main className="flex-1 overflow-y-auto overflow-x-hidden">
-          {currentView === 'chat' && <ChatPanel />}
-          {currentView === 'indexes' && <IndexManager />}
-          {currentView === 'settings' && (
-            <SettingsPanel
-              onNavigate={setCurrentView}
-              theme={theme}
-              onThemeChange={setTheme}
-            />
-          )}
+          <Suspense fallback={<div className="flex h-full items-center justify-center text-sm text-muted-foreground">Loading panel...</div>}>
+            {currentView === 'chat' && <ChatPanel />}
+            {currentView === 'indexes' && <IndexManager />}
+            {currentView === 'settings' && (
+              <SettingsPanel
+                onNavigate={setCurrentView}
+                theme={theme}
+                onThemeChange={setTheme}
+              />
+            )}
+          </Suspense>
         </main>
       </div>
     </TooltipProvider>
