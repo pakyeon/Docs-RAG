@@ -28,9 +28,15 @@ export async function saveStoredThread(thread: StoredChatThread): Promise<Stored
 }
 
 export async function deleteStoredThread(threadId: string): Promise<StoredChatThread[]> {
-  const threads = await loadStoredThreads();
+  const [threads, activeThreadId] = await Promise.all([
+    loadStoredThreads(),
+    loadActiveThreadId(),
+  ]);
   const nextThreads = threads.filter((thread) => thread.id !== threadId);
   await chrome.storage.local.set({ [THREADS_KEY]: nextThreads });
+  if (activeThreadId === threadId) {
+    await saveActiveThreadId(null);
+  }
   return nextThreads;
 }
 

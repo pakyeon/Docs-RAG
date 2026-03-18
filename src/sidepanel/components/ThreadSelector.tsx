@@ -20,7 +20,7 @@ export default function ThreadSelector({ threads, activeThreadId, onSelect }: Th
   }
 
   return (
-    <Select value={activeThreadId || threads[0]?.id} onValueChange={onSelect}>
+    <Select value={activeThreadId ?? undefined} onValueChange={onSelect}>
       <SelectTrigger size="sm" className="w-full min-w-0 bg-background/80">
         <SelectValue placeholder="Recent threads" />
       </SelectTrigger>
