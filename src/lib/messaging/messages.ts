@@ -4,12 +4,29 @@
  */
 import type { ExtensionMessage, MessageType } from '@/types';
 
+interface MessageErrorResponse {
+  error: string;
+}
+
+function isMessageErrorResponse(value: unknown): value is MessageErrorResponse {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'error' in value &&
+    typeof (value as { error?: unknown }).error === 'string'
+  );
+}
+
 /** Send a message from sidepanel/content to service worker */
-export function sendMessage<T = unknown>(
+export async function sendMessage<T = unknown>(
   type: MessageType,
   payload?: unknown
 ): Promise<T> {
-  return chrome.runtime.sendMessage({ type, payload } as ExtensionMessage);
+  const response = await chrome.runtime.sendMessage({ type, payload } as ExtensionMessage);
+  if (isMessageErrorResponse(response)) {
+    throw new Error(response.error);
+  }
+  return response as T;
 }
 
 /** Listen for messages in service worker */
@@ -24,10 +41,14 @@ export function onMessage(
 }
 
 /** Send a message to a specific tab's content script */
-export function sendTabMessage<T = unknown>(
+export async function sendTabMessage<T = unknown>(
   tabId: number,
   type: MessageType,
   payload?: unknown
 ): Promise<T> {
-  return chrome.tabs.sendMessage(tabId, { type, payload } as ExtensionMessage);
+  const response = await chrome.tabs.sendMessage(tabId, { type, payload } as ExtensionMessage);
+  if (isMessageErrorResponse(response)) {
+    throw new Error(response.error);
+  }
+  return response as T;
 }

@@ -374,13 +374,13 @@ async function runIndexingPipeline(
       console.log(
         `[Docs RAG] Extracted ${url}: html=${page?.html?.length}, text=${page?.text?.length}, title="${page?.title}", selector=${page?.containerSelector}, headings=${page?.headingCount}, linkDensity=${page?.linkDensity?.toFixed?.(2)}`,
       );
-      if (!page?.html) {
-        console.warn(`[Docs RAG] Skipping ${url}: empty html`);
+      if (!page?.html && !page?.text?.trim()) {
+        console.warn(`[Docs RAG] Skipping ${url}: empty extracted content`);
         pagesEmpty++;
         return;
       }
 
-      const contentHash = await hashString(page.html);
+      const contentHash = await hashString(page.html || page.text);
       
       // Differential Update Logic
       if (isUpdate && indexMeta.contentHashes?.[url] === contentHash) {
@@ -461,7 +461,9 @@ async function runIndexingPipeline(
     if (isUpdate) {
       console.log(`[Docs RAG] No new or changed content to embed.`);
     } else {
-      throw new Error(`No content could be extracted from the provided URL (${urls.length} URLs tried, ${pagesProcessed} pages processed)`);
+      throw new Error(
+        `No content could be extracted from the provided URL (${urls.length} URLs tried, ${pagesProcessed} pages processed, ${pagesEmpty} empty, ${pagesFailed} failed, ${pagesDuplicate} duplicate)`,
+      );
     }
   }
 
@@ -1189,6 +1191,7 @@ async function assertOriginPermission(url: string): Promise<void> {
 
 interface RawExtractedPage {
   html: string;
+  markdownText: string;
   title: string;
   description: string;
   headings: ExtractedHeadingAnchor[];
@@ -1213,6 +1216,7 @@ async function extractPageContentFromTab(tabId: number): Promise<RawExtractedPag
         '.vp-doc', '.VPDoc', '.theme-doc-markdown', 'main', 'article',
         '[role="main"]', '.markdown-body', '.content', '.prose',
         '.rst-content', '.theme-default-content', '.markdown-section',
+        '[data-pagefind-body]', '[data-mdx-content]', '[data-docs-content]',
       ];
       const removeSelectors = [
         'header', 'footer', 'nav', 'aside',
@@ -1227,6 +1231,33 @@ async function extractPageContentFromTab(tabId: number): Promise<RawExtractedPag
       const normalizeText = (value: string | null | undefined) =>
         (value || '').replace(/\s+/g, ' ').trim();
 
+      const querySelectorAllDeep = (selector: string) => {
+        const results: Element[] = [];
+        const seenElements = new Set<Element>();
+        const visitedRoots = new Set<Document | ShadowRoot>();
+
+        const visitRoot = (root: Document | ShadowRoot) => {
+          if (visitedRoots.has(root)) return;
+          visitedRoots.add(root);
+
+          root.querySelectorAll(selector).forEach((element) => {
+            if (!seenElements.has(element)) {
+              seenElements.add(element);
+              results.push(element);
+            }
+          });
+
+          root.querySelectorAll('*').forEach((element) => {
+            if (element instanceof HTMLElement && element.shadowRoot) {
+              visitRoot(element.shadowRoot);
+            }
+          });
+        };
+
+        visitRoot(document);
+        return results;
+      };
+
       const sanitizeClone = (element: Element): HTMLElement => {
         const clone = element.cloneNode(true) as HTMLElement;
         removeSelectors.forEach((selector) => {
@@ -1236,6 +1267,66 @@ async function extractPageContentFromTab(tabId: number): Promise<RawExtractedPag
           codeBlock.textContent = codeBlock.textContent || '';
         });
         return clone;
+      };
+
+      const tableToMarkdown = (table: HTMLTableElement): string => {
+        const rows = Array.from(table.querySelectorAll('tr'))
+          .map((row) =>
+            Array.from(row.querySelectorAll('th, td'))
+              .map((cell) => normalizeText(cell.textContent))
+              .filter(Boolean)
+          )
+          .filter((cells) => cells.length > 0);
+
+        return rows.map((cells) => `| ${cells.join(' | ')} |`).join('\n');
+      };
+
+      const serializeToMarkdown = (root: HTMLElement): string => {
+        const blocks: string[] = [];
+
+        const pushBlock = (value: string) => {
+          const normalized = value.trim();
+          if (normalized) blocks.push(normalized);
+        };
+
+        const walk = (element: Element) => {
+          if (removeSelectors.some((selector) => element.matches?.(selector))) {
+            return;
+          }
+
+          if (element instanceof HTMLPreElement) {
+            pushBlock(`\`\`\`\n${(element.textContent || '').trim()}\n\`\`\``);
+            return;
+          }
+
+          if (element instanceof HTMLTableElement) {
+            pushBlock(tableToMarkdown(element));
+            return;
+          }
+
+          const tagName = element.tagName.toLowerCase();
+          if (/^h[1-6]$/.test(tagName)) {
+            const level = Number.parseInt(tagName.slice(1), 10);
+            pushBlock(`${'#'.repeat(level)} ${normalizeText(element.textContent)}`);
+            return;
+          }
+
+          if (tagName === 'li') {
+            pushBlock(`- ${normalizeText(element.textContent)}`);
+            return;
+          }
+
+          if (tagName === 'p' || tagName === 'blockquote') {
+            pushBlock(normalizeText(element.textContent));
+            return;
+          }
+
+          Array.from(element.children).forEach((child) => walk(child));
+        };
+
+        walk(root);
+
+        return blocks.join('\n\n').trim() || normalizeText(root.textContent);
       };
 
       const getLinkDensity = (root: ParentNode, totalTextLength: number): number => {
@@ -1284,7 +1375,12 @@ async function extractPageContentFromTab(tabId: number): Promise<RawExtractedPag
         };
 
         selectors.forEach((selector) => pushCandidate(document.querySelector(selector), selector));
-        document.querySelectorAll('main, article, [role="main"], section').forEach((element, index) => {
+        selectors.forEach((selector) => {
+          querySelectorAllDeep(selector).forEach((element, index) => {
+            pushCandidate(element, `${selector}-deep-${index}`);
+          });
+        });
+        querySelectorAllDeep('main, article, [role="main"], section').forEach((element, index) => {
           pushCandidate(element, `semantic-${index}`);
         });
         pushCandidate(document.body, 'body');
@@ -1377,9 +1473,12 @@ async function extractPageContentFromTab(tabId: number): Promise<RawExtractedPag
       const textLength = normalizeText(clone.textContent).length;
       const headingCount = clone.querySelectorAll('h1, h2, h3').length;
       const linkDensity = getLinkDensity(clone, textLength);
+      const markdownText = serializeToMarkdown(clone);
+      const extractedHtml = clone.innerHTML.trim() || clone.outerHTML.trim();
 
       return {
-        html: clone.innerHTML,
+        html: extractedHtml,
+        markdownText,
         title,
         description,
         headings,
@@ -1393,9 +1492,10 @@ async function extractPageContentFromTab(tabId: number): Promise<RawExtractedPag
   });
 
   const page = results?.[0]?.result as RawExtractedPage | undefined;
-  if (!page?.html) {
+  if (!page?.html && !page?.markdownText) {
     return {
       html: '',
+      markdownText: '',
       title: page?.title || '',
       description: page?.description || '',
       headings: [],
@@ -1410,7 +1510,7 @@ async function extractPageContentFromTab(tabId: number): Promise<RawExtractedPag
 
   return {
     ...page,
-    text: htmlToMarkdown(page.html),
+    text: page.markdownText || htmlToMarkdown(page.html),
   };
 }
 

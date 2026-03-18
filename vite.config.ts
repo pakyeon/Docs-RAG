@@ -22,20 +22,6 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('react-syntax-highlighter') || id.includes('refractor') || id.includes('prismjs')) {
-            return 'syntax-highlighting';
-          }
-
-          if (
-            id.includes('react-markdown')
-            || id.includes('remark-gfm')
-            || id.includes('remark-math')
-            || id.includes('rehype-katex')
-            || id.includes('/katex/')
-          ) {
-            return 'markdown-rendering';
-          }
-
           if (id.includes('@langchain/openai')) {
             return 'langchain-openai';
           }
@@ -57,14 +43,6 @@ export default defineConfig({
 
           if (id.includes('@google/genai')) {
             return 'google-sdk';
-          }
-
-          if (
-            id.includes('/src/sidepanel/components/IndexManager')
-            || id.includes('/src/sidepanel/components/SettingsPanel')
-            || id.includes('/src/sidepanel/components/OnboardingFlow')
-          ) {
-            return 'panel-admin';
           }
         },
       },

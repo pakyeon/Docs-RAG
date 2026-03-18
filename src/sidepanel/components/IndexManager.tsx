@@ -25,6 +25,36 @@ function getOriginPermissionPattern(url: string): string {
   return `${parsed.protocol}//${parsed.host}/*`;
 }
 
+function normalizeScopeResult(result: unknown): ScopeAnalysisResult {
+  if (typeof result !== 'object' || result === null || !Array.isArray((result as ScopeAnalysisResult).pathGroups)) {
+    throw new Error('Scope analysis returned an invalid response.');
+  }
+
+  const raw = result as ScopeAnalysisResult;
+  const pathGroups = raw.pathGroups.map((group, index) => {
+    if (typeof group !== 'object' || group === null) {
+      throw new Error(`Scope analysis returned an invalid path group at index ${index}.`);
+    }
+
+    const candidate = group as Partial<PathGroup>;
+    return {
+      path: typeof candidate.path === 'string' ? candidate.path : '/',
+      pageCount: typeof candidate.pageCount === 'number' ? candidate.pageCount : 0,
+      isDocumentation: Boolean(candidate.isDocumentation),
+      label: typeof candidate.label === 'string' && candidate.label.trim() ? candidate.label : 'Untitled',
+      sampleUrls: Array.isArray(candidate.sampleUrls) ? candidate.sampleUrls.filter((url): url is string => typeof url === 'string') : [],
+      urls: Array.isArray(candidate.urls) ? candidate.urls.filter((url): url is string => typeof url === 'string') : [],
+      description: typeof candidate.description === 'string' ? candidate.description : undefined,
+    };
+  });
+
+  return {
+    siteName: typeof raw.siteName === 'string' && raw.siteName.trim() ? raw.siteName : 'Unknown Site',
+    totalLinks: typeof raw.totalLinks === 'number' ? raw.totalLinks : pathGroups.reduce((sum, group) => sum + group.pageCount, 0),
+    pathGroups,
+  };
+}
+
 export default function IndexManager() {
   const [indexes, setIndexes] = useState<DocsIndex[]>([]);
   const [loading, setLoading] = useState(true);
@@ -120,9 +150,9 @@ export default function IndexManager() {
 
     try {
       await ensureOriginPermission(newUrl.trim());
-      const result = await sendMessage<ScopeAnalysisResult>('ANALYZE_SCOPE', {
+      const result = normalizeScopeResult(await sendMessage<ScopeAnalysisResult>('ANALYZE_SCOPE', {
         url: newUrl.trim(),
-      });
+      }));
 
       setScopeResult(result);
 
@@ -232,7 +262,7 @@ export default function IndexManager() {
 
     try {
       await ensureOriginPermission(idx.baseUrl);
-      const result = await sendMessage<ScopeAnalysisResult>('ANALYZE_SCOPE', { url: idx.baseUrl });
+      const result = normalizeScopeResult(await sendMessage<ScopeAnalysisResult>('ANALYZE_SCOPE', { url: idx.baseUrl }));
       setScopeResult(result);
 
       // Pre-select paths that match previously crawled URLs (from contentHashes)

@@ -1,34 +1,43 @@
 {
   "../../../../../@crx/manifest": {
-    "file": "assets/crx-manifest.js-D589Pmx1.js",
+    "file": "assets/crx-manifest.js-CbzIf3y2.js",
     "name": "crx-manifest.js",
     "src": "../../../../../@crx/manifest",
     "isEntry": true
   },
-  "_google-sdk-CvB8zNkS.js": {
-    "file": "assets/google-sdk-CvB8zNkS.js",
-    "name": "google-sdk",
+  "_ChatPanel-DBT0BbM_.js": {
+    "file": "assets/ChatPanel-DBT0BbM_.js",
+    "name": "ChatPanel",
+    "isDynamicEntry": true,
     "imports": [
-      "_langchain-core-BDQedD8r.js"
+      "src/sidepanel/index.html",
+      "_search-results-YiU-cd8m.js",
+      "_alert-Qt3iam_N.js",
+      "_search-bw4NaDi1.js",
+      "_messages-CRoKoyWd.js",
+      "_select-DLrIpfaI.js"
+    ],
+    "dynamicImports": [
+      "_MessageMarkdown-tOk9r4uk.js"
     ]
   },
-  "_langchain-core-BDQedD8r.js": {
-    "file": "assets/langchain-core-BDQedD8r.js",
-    "name": "langchain-core"
+  "_MessageMarkdown-DrELT6T8.css": {
+    "file": "assets/MessageMarkdown-DrELT6T8.css",
+    "src": "_MessageMarkdown-DrELT6T8.css"
   },
-  "_markdown-rendering-DrELT6T8.css": {
-    "file": "assets/markdown-rendering-DrELT6T8.css",
-    "src": "_markdown-rendering-DrELT6T8.css"
-  },
-  "_markdown-rendering-DvxV-5ar.js": {
-    "file": "assets/markdown-rendering-DvxV-5ar.js",
-    "name": "markdown-rendering",
+  "_MessageMarkdown-tOk9r4uk.js": {
+    "file": "assets/MessageMarkdown-tOk9r4uk.js",
+    "name": "MessageMarkdown",
+    "isDynamicEntry": true,
     "imports": [
-      "_panel-admin-DrOAMTrP.js",
-      "_langchain-core-BDQedD8r.js"
+      "src/sidepanel/index.html",
+      "_google-sdk-CnPiE_3o.js"
+    ],
+    "dynamicImports": [
+      "src/sidepanel/components/CodeBlockRenderer.tsx"
     ],
     "css": [
-      "assets/markdown-rendering-DrELT6T8.css"
+      "assets/MessageMarkdown-DrELT6T8.css"
     ],
     "assets": [
       "assets/KaTeX_AMS-Regular-BQhdFMY1.woff2",
@@ -92,42 +101,76 @@
       "assets/KaTeX_Typewriter-Regular-D3Ib7_Hf.ttf"
     ]
   },
-  "_panel-admin-DrOAMTrP.js": {
-    "file": "assets/panel-admin-DrOAMTrP.js",
-    "name": "panel-admin",
-    "isDynamicEntry": true,
+  "_alert-Qt3iam_N.js": {
+    "file": "assets/alert-Qt3iam_N.js",
+    "name": "alert",
     "imports": [
-      "_langchain-core-BDQedD8r.js"
+      "src/sidepanel/index.html"
+    ]
+  },
+  "_google-sdk-CnPiE_3o.js": {
+    "file": "assets/google-sdk-CnPiE_3o.js",
+    "name": "google-sdk"
+  },
+  "_input-DKMdri9z.js": {
+    "file": "assets/input-DKMdri9z.js",
+    "name": "input",
+    "imports": [
+      "src/sidepanel/index.html"
+    ]
+  },
+  "_label-4_KCEtiO.js": {
+    "file": "assets/label-4_KCEtiO.js",
+    "name": "label",
+    "imports": [
+      "src/sidepanel/index.html"
+    ]
+  },
+  "_langchain-core-VE3Nc2D3.js": {
+    "file": "assets/langchain-core-VE3Nc2D3.js",
+    "name": "langchain-core",
+    "imports": [
+      "_google-sdk-CnPiE_3o.js"
+    ]
+  },
+  "_langchain-google-CqTYB0lS.js": {
+    "file": "assets/langchain-google-CqTYB0lS.js",
+    "name": "langchain-google",
+    "imports": [
+      "_langchain-core-VE3Nc2D3.js"
+    ]
+  },
+  "_langchain-openai-C2R5VsWa.js": {
+    "file": "assets/langchain-openai-C2R5VsWa.js",
+    "name": "langchain-openai",
+    "imports": [
+      "_langchain-core-VE3Nc2D3.js"
+    ]
+  },
+  "_messages-CRoKoyWd.js": {
+    "file": "assets/messages-CRoKoyWd.js",
+    "name": "messages",
+    "imports": [
+      "src/sidepanel/index.html"
+    ]
+  },
+  "_search-bw4NaDi1.js": {
+    "file": "assets/search-bw4NaDi1.js",
+    "name": "search",
+    "imports": [
+      "src/sidepanel/index.html"
     ]
   },
   "_search-results-YiU-cd8m.js": {
     "file": "assets/search-results-YiU-cd8m.js",
     "name": "search-results"
   },
-  "_syntax-highlighting-CR0FLrAz.js": {
-    "file": "assets/syntax-highlighting-CR0FLrAz.js",
-    "name": "syntax-highlighting",
+  "_select-DLrIpfaI.js": {
+    "file": "assets/select-DLrIpfaI.js",
+    "name": "select",
     "imports": [
-      "_panel-admin-DrOAMTrP.js",
-      "_markdown-rendering-DvxV-5ar.js"
-    ]
-  },
-  "node_modules/@langchain/google-genai/dist/index.js": {
-    "file": "assets/langchain-google-Cw-hJ8SU.js",
-    "name": "langchain-google",
-    "src": "node_modules/@langchain/google-genai/dist/index.js",
-    "isDynamicEntry": true,
-    "imports": [
-      "_langchain-core-BDQedD8r.js"
-    ]
-  },
-  "node_modules/@langchain/openai/dist/index.js": {
-    "file": "assets/langchain-openai-Cw9Zu1s_.js",
-    "name": "langchain-openai",
-    "src": "node_modules/@langchain/openai/dist/index.js",
-    "isDynamicEntry": true,
-    "imports": [
-      "_langchain-core-BDQedD8r.js"
+      "src/sidepanel/index.html",
+      "_messages-CRoKoyWd.js"
     ]
   },
   "node_modules/katex/dist/fonts/KaTeX_AMS-Regular.ttf": {
@@ -367,104 +410,94 @@
     "src": "node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.woff2"
   },
   "src/background/index.ts": {
-    "file": "assets/index.ts-DhXpeWov.js",
+    "file": "assets/index.ts-CDWKarFE.js",
     "name": "index.ts",
     "src": "src/background/index.ts",
     "isEntry": true,
     "imports": [
-      "_syntax-highlighting-CR0FLrAz.js",
-      "_langchain-core-BDQedD8r.js",
+      "_google-sdk-CnPiE_3o.js",
+      "_langchain-core-VE3Nc2D3.js",
       "_search-results-YiU-cd8m.js",
-      "_panel-admin-DrOAMTrP.js",
-      "_markdown-rendering-DvxV-5ar.js"
-    ],
-    "dynamicImports": [
-      "node_modules/@langchain/google-genai/dist/index.js",
-      "node_modules/@langchain/openai/dist/index.js",
-      "src/lib/embeddings/google-embeddings.ts",
-      "src/lib/embeddings/openai-embeddings.ts",
-      "src/lib/embeddings/google-embeddings.ts",
-      "src/lib/embeddings/openai-embeddings.ts"
-    ]
-  },
-  "src/lib/embeddings/google-embeddings.ts": {
-    "file": "assets/google-embeddings-CU_0Upqe.js",
-    "name": "google-embeddings",
-    "src": "src/lib/embeddings/google-embeddings.ts",
-    "isDynamicEntry": true,
-    "imports": [
-      "_google-sdk-CvB8zNkS.js",
-      "_langchain-core-BDQedD8r.js"
-    ]
-  },
-  "src/lib/embeddings/openai-embeddings.ts": {
-    "file": "assets/openai-embeddings-7cGBK0ay.js",
-    "name": "openai-embeddings",
-    "src": "src/lib/embeddings/openai-embeddings.ts",
-    "isDynamicEntry": true
-  },
-  "src/sidepanel/components/ChatPanel.tsx": {
-    "file": "assets/ChatPanel-D6cN9gzB.js",
-    "name": "ChatPanel",
-    "src": "src/sidepanel/components/ChatPanel.tsx",
-    "isDynamicEntry": true,
-    "imports": [
-      "_panel-admin-DrOAMTrP.js",
-      "_syntax-highlighting-CR0FLrAz.js",
-      "_search-results-YiU-cd8m.js",
-      "_langchain-core-BDQedD8r.js",
-      "_markdown-rendering-DvxV-5ar.js"
-    ],
-    "dynamicImports": [
-      "src/sidepanel/components/MessageMarkdown.tsx"
+      "_langchain-google-CqTYB0lS.js",
+      "_langchain-openai-C2R5VsWa.js"
     ]
   },
   "src/sidepanel/components/CodeBlockRenderer.tsx": {
-    "file": "assets/CodeBlockRenderer-CWDFxHZB.js",
+    "file": "assets/CodeBlockRenderer-CBNz2eoD.js",
     "name": "CodeBlockRenderer",
     "src": "src/sidepanel/components/CodeBlockRenderer.tsx",
     "isDynamicEntry": true,
     "imports": [
-      "_panel-admin-DrOAMTrP.js",
-      "_syntax-highlighting-CR0FLrAz.js",
-      "_langchain-core-BDQedD8r.js",
-      "_markdown-rendering-DvxV-5ar.js"
+      "src/sidepanel/index.html",
+      "_messages-CRoKoyWd.js",
+      "_ChatPanel-DBT0BbM_.js",
+      "_MessageMarkdown-tOk9r4uk.js",
+      "_google-sdk-CnPiE_3o.js",
+      "_search-results-YiU-cd8m.js",
+      "_alert-Qt3iam_N.js",
+      "_search-bw4NaDi1.js",
+      "_select-DLrIpfaI.js"
     ]
   },
-  "src/sidepanel/components/MessageMarkdown.tsx": {
-    "file": "assets/MessageMarkdown-BfWS9CMr.js",
-    "name": "MessageMarkdown",
-    "src": "src/sidepanel/components/MessageMarkdown.tsx",
+  "src/sidepanel/components/IndexManager.tsx": {
+    "file": "assets/IndexManager-DFIBG-cW.js",
+    "name": "IndexManager",
+    "src": "src/sidepanel/components/IndexManager.tsx",
     "isDynamicEntry": true,
     "imports": [
-      "_syntax-highlighting-CR0FLrAz.js",
-      "_panel-admin-DrOAMTrP.js",
-      "_markdown-rendering-DvxV-5ar.js",
-      "_langchain-core-BDQedD8r.js"
-    ],
-    "dynamicImports": [
-      "src/sidepanel/components/CodeBlockRenderer.tsx"
+      "src/sidepanel/index.html",
+      "_messages-CRoKoyWd.js",
+      "_input-DKMdri9z.js",
+      "_alert-Qt3iam_N.js",
+      "_search-bw4NaDi1.js",
+      "_google-sdk-CnPiE_3o.js"
+    ]
+  },
+  "src/sidepanel/components/OnboardingFlow.tsx": {
+    "file": "assets/OnboardingFlow-CBX0Xbhd.js",
+    "name": "OnboardingFlow",
+    "src": "src/sidepanel/components/OnboardingFlow.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "src/sidepanel/index.html",
+      "_messages-CRoKoyWd.js",
+      "_input-DKMdri9z.js",
+      "_label-4_KCEtiO.js",
+      "_select-DLrIpfaI.js",
+      "_search-bw4NaDi1.js",
+      "_google-sdk-CnPiE_3o.js"
+    ]
+  },
+  "src/sidepanel/components/SettingsPanel.tsx": {
+    "file": "assets/SettingsPanel-DAnP4q81.js",
+    "name": "SettingsPanel",
+    "src": "src/sidepanel/components/SettingsPanel.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "src/sidepanel/index.html",
+      "_messages-CRoKoyWd.js",
+      "_input-DKMdri9z.js",
+      "_label-4_KCEtiO.js",
+      "_select-DLrIpfaI.js",
+      "_google-sdk-CnPiE_3o.js"
     ]
   },
   "src/sidepanel/index.html": {
-    "file": "assets/index.html-BvXz2Ev6.js",
+    "file": "assets/index.html-D3Fys-XY.js",
     "name": "index.html",
     "src": "src/sidepanel/index.html",
     "isEntry": true,
     "imports": [
-      "_panel-admin-DrOAMTrP.js",
-      "_langchain-core-BDQedD8r.js",
-      "_syntax-highlighting-CR0FLrAz.js",
-      "_markdown-rendering-DvxV-5ar.js"
+      "_google-sdk-CnPiE_3o.js"
     ],
     "dynamicImports": [
-      "_panel-admin-DrOAMTrP.js",
-      "src/sidepanel/components/ChatPanel.tsx",
-      "_panel-admin-DrOAMTrP.js",
-      "_panel-admin-DrOAMTrP.js"
+      "src/sidepanel/components/OnboardingFlow.tsx",
+      "_ChatPanel-DBT0BbM_.js",
+      "src/sidepanel/components/IndexManager.tsx",
+      "src/sidepanel/components/SettingsPanel.tsx"
     ],
     "css": [
-      "assets/index-DQaJmpZr.css"
+      "assets/index-DbW8fQJ4.css"
     ]
   }
 }

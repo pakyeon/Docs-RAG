@@ -1,12 +1,12 @@
 /**
  * Scope Analyzer — LLM-assisted crawling scope definition
- * 
+ *
  * Analyzes a website's navigation structure and uses an LLM to classify
  * which path groups contain documentation content vs. non-docs (blog, community, etc.).
- * 
+ *
  * Cost: ~$0.01 per analysis (single LLM call with ~3K input tokens).
  */
-import { createChatModel } from '../llm/provider-factory';
+import { getModelConfig } from '../llm/model-config';
 import type { ExtensionSettings } from '@/types';
 
 export interface PathGroup {
@@ -265,8 +265,6 @@ async function classifyWithLLM(
   siteName: string,
   settings: ExtensionSettings,
 ): Promise<PathGroup[]> {
-  const llm = await createChatModel('ultra-fast', settings);
-
   const groupSummary = groups.map(g => ({
     path: g.path,
     pageCount: g.pageCount,
@@ -290,10 +288,7 @@ Return ONLY a JSON array in this exact format (no markdown, no explanation):
 ]`;
 
   try {
-    const response = await llm.invoke(prompt);
-    const content = typeof response.content === 'string'
-      ? response.content
-      : JSON.stringify(response.content);
+    const content = await invokeScopeClassifier(prompt, settings);
 
     // Parse LLM response — extract JSON from response
     const jsonMatch = content.match(/\[[\s\S]*\]/);
@@ -326,6 +321,116 @@ Return ONLY a JSON array in this exact format (no markdown, no explanation):
     console.error('[Scope Analyzer] LLM classification failed, using heuristic fallback:', error);
     return applyHeuristicClassification(groups);
   }
+}
+
+async function invokeScopeClassifier(prompt: string, settings: ExtensionSettings): Promise<string> {
+  const provider = settings.llmProvider || 'openai';
+  const model = getModelConfig('ultra-fast', provider).name;
+
+  if (provider === 'google') {
+    if (!settings.googleApiKey?.trim()) {
+      throw new Error('Google API key not configured. Please set it in Settings → API Keys.');
+    }
+    return invokeGoogleScopeClassifier(prompt, model, settings.googleApiKey.trim());
+  }
+
+  if (!settings.openaiApiKey?.trim()) {
+    throw new Error('OpenAI API key not configured. Please set it in Settings → API Keys.');
+  }
+  return invokeOpenAIScopeClassifier(prompt, model, settings.openaiApiKey.trim());
+}
+
+async function invokeOpenAIScopeClassifier(prompt: string, model: string, apiKey: string): Promise<string> {
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0,
+      max_completion_tokens: 512,
+      messages: [
+        {
+          role: 'system',
+          content: 'Return only valid JSON. Do not include markdown fences or explanation.',
+        },
+        {
+          role: 'user',
+          content: prompt,
+        },
+      ],
+    }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    const message = (error as { error?: { message?: string } }).error?.message || response.statusText;
+    throw new Error(`OpenAI scope classification failed: ${message}`);
+  }
+
+  const data = await response.json() as {
+    choices?: Array<{
+      message?: {
+        content?: string;
+      };
+    }>;
+  };
+  const content = data.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error('OpenAI scope classification returned no content.');
+  }
+  return content;
+}
+
+async function invokeGoogleScopeClassifier(prompt: string, model: string, apiKey: string): Promise<string> {
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      contents: [
+        {
+          parts: [
+            {
+              text: prompt,
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        temperature: 0,
+        maxOutputTokens: 512,
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    const message =
+      (error as { error?: { message?: string } }).error?.message ||
+      response.statusText;
+    throw new Error(`Google scope classification failed: ${message}`);
+  }
+
+  const data = await response.json() as {
+    candidates?: Array<{
+      content?: {
+        parts?: Array<{ text?: string }>;
+      };
+    }>;
+  };
+  const content = data.candidates?.[0]?.content?.parts
+    ?.map((part) => part.text || '')
+    .join('')
+    .trim();
+
+  if (!content) {
+    throw new Error('Google scope classification returned no content.');
+  }
+  return content;
 }
 
 // ─── Heuristic Fallback ──────────────────────────

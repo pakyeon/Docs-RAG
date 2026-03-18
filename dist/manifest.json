@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Docs RAG",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "RAG chatbot for framework documentation — index any docs site and ask questions with AI",
   "permissions": [
     "sidePanel",
